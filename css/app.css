@@ -32,6 +32,7 @@ b,h1,h2{font-weight:700}
 .big{font-size:24px;font-weight:700;line-height:1.2}.sec{font-size:15px;font-weight:700;margin-top:6px}
 .in{width:100%;height:54px;border:2px solid var(--p);border-radius:12px;background:#fff;padding:0 14px;font-size:18px}textarea.in{height:auto;min-height:84px;padding:12px 14px}
 .busca{position:relative}.busca .i{position:absolute;left:14px;top:15px;color:var(--v)}.busca .in{padding-left:48px}
+.topo{background:#1d6b3a;color:#fff}.tr.topo{background:#a3121b}
 .al{display:flex;gap:10px;align-items:center;border-radius:12px;padding:12px 14px;font-size:15.5px;border:0;width:100%;text-align:left;font-weight:500}
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menu button{background:#fff;border:1px solid var(--l);border-radius:14px;min-height:122px;padding:15px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;text-align:left;font-size:18px;font-weight:700;line-height:1.2}
 .menu .i{color:var(--v)}.menu .w{grid-column:span 2;background:var(--v);color:#fff;min-height:96px;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px;font-size:23px;border:0}.menu .w .i{color:#fff}

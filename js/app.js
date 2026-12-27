@@ -22,6 +22,7 @@
         if (c && f.acao === 'compraRecado') c.recado = d.recado; else if (c && f.acao === 'compraForn') c.itens.forEach(x => { if (x.id in d.forns) x.forn = d.forns[x.id]; });
         else if (c) { const i = c.itens.findIndex(x => x.id === d.item.id), v = c.itens[i]; if (d.item.apagar) { if (v) c.itens.splice(i, 1); } else if (v) c.itens[i] = { ...d.item, quem: v.quem, forn: v.forn }; else if (d.item.novo) c.itens.push({ ...d.item, quem: eu.nome, forn: '' }); }
       }
+      if (f.acao === 'respostaVista') { if (ped) ped.resp = ''; E.respCad = (E.respCad || []).filter(c => c.id !== d.cadastro); }
       if (f.acao === 'apelido') E.clientes.forEach(c => { if (c.cod === d.cod) c.apelido = d.apelido; });
       if (f.acao === 'freezer' && !Fila.preso(f)) { if (d.temp !== '') E.freezer.ultima = { data: d.dia, hora: d.hora, temp: d.temp, quem: eu.nome }; E.freezer.rotinas.forEach(r => { if (d.rotinas.includes(r.nome)) { r.ultima = d.dia; r.proxima = B.mais(d.dia, r.dias); } }); }
     });
@@ -29,8 +30,20 @@
   const digitando = () => { const f = document.activeElement; if (document.querySelector('.folha')) return true; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
   async function atualizar(quieto) {
     if (!B.guarda('token')) return; if (fresco && Date.now() - fresco < 4000) { fresco = 0; if (!digitando()) desenhar(); return; } if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
-    try { const n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); verNovos(); }
+    try { const n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); avisarNovidade(); verNovos(); }
     catch (e) { if (e.sessao) sair(true); else if (!quieto || !base) { B.aviso(e.message); if (!base) desenhar(); } } finally { carregando = false; if (denovo) { denovo = false; atualizar(true); } }
+  }
+  // Com o app aberto, pergunta a cada meio minuto se algo mudou. O que o outro mandou aparece sozinho, em qualquer tela.
+  let vistos = null, avisei = 0;
+  const topos = () => E ? listaAvisos().filter(x => x.includes(' topo"')).map(x => x.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, '').trim()) : [];
+  function avisarNovidade() {
+    const l = topos(), n = vistos && l.filter(x => !vistos.includes(x)); vistos = l; if (!n || !n.length) return;
+    const t = document.createElement('textarea'); t.innerHTML = n[0]; if (location.hash.replace(/^#\/?/, '')) { B.aviso(t.value + (n.length > 1 ? ' E mais ' + B.pl(n.length - 1, 'aviso', 'avisos') + ' na tela inicial.' : ''), 9000); avisei = 1; }
+    if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(200);
+  }
+  async function olhar() {
+    if (document.hidden || !navigator.onLine || !base || !base.sinal || !B.guarda('token') || carregando || ocupado || Fila.itens.length || document.querySelector('.cam')) return;
+    const antes = base; try { const r = await B.pedir('sinal'); if (base === antes && r.sinal !== base.sinal && !ocupado) { fresco = 0; atualizar(true); } } catch (e) { if (e.sessao) sair(true); }
   }
   // Envio que precisa de resposta na hora. Repete com o mesmo id se a internet cair, para nunca gravar duas vezes.
   async function direto(botao, acao, dados, chave) {
@@ -66,7 +79,7 @@
     if (!gestao()) { novos = []; return; } if (!ja && Date.now() - novosEm < 6e5) return; novosEm = Date.now();
     try { novos = (await B.pedir('precosNovos', {}, undefined, 120000)).notas; if (!digitando()) desenhar(); } catch (e) { novosEm = 0; console.warn(e.message); }
   }
-  function sair(venceu) { B.guarda('token', null); B.guarda('como', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); B.guarda('docs', null); docs = null; novos = []; novosEm = 0; base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
+  function sair(venceu) { B.guarda('token', null); B.guarda('como', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); B.guarda('docs', null); docs = null; novos = []; novosEm = 0; vistos = null; base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
 
   // ---------------------------------------------------------------- pedaços de tela
   const head = (t, v) => `<header class="h"><button class="volta" data-a="ir" data-v="${v || ''}" aria-label="Voltar">${ic('back', 26)}</button><h1>${esc(t)}</h1><img src="icons/emblema.png" alt=""></header>`;
@@ -229,7 +242,7 @@
           : E.emite ? `<p class="k"><b>Passo 1 de 2: emitir.</b> Primeiro você confere tudo em uma tela. ${E.teste ? 'Modo teste: sai só uma nota de exemplo, sem valor.' : 'Nada vai para o cliente ainda.'}</p>` + bt('p', 'Emitir ' + oque, 'conferirNota', id, 'orc') + (E.teste ? '' : `<button class="link" data-a="buscarNota" data-v="${id}">${ic('bus', 20)}Já emiti no e-Gestor, buscar</button>`)
           : `<p class="k"><b>Passo 1 de 2: emitir a nota.</b> Emita a nota no e-Gestor, na venda ${esc(p.orc)}. Depois toque aqui e o app traz o PDF dela. O pedido só sai com a nota. Nada vai para o cliente ainda.</p>` + bt('p', 'Buscar a nota no e-Gestor', 'buscarNota', id, 'orc'))
         + (dono && !p.nf && R.semNota ? `<button class="link" data-a="nf" data-v="${id}">${ic('ok', 20)}Já emiti, liberar sem o PDF</button>` : '');
-      return head((fechado ? 'Pedido ' : 'Orçamento ') + p.orc, 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : orcado ? al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor. As caixas estão guardadas para ele.') : fechado ? al('tv', 'ok', E.teste ? 'Pedido aprovado. No teste a venda é de mentira: nada mudou no e-Gestor.' : 'Pedido aprovado. A venda ' + p.orc + ' está no e-Gestor, com a conta a receber.') : al('ta', 'orc', 'Esperando o Rodrigo aprovar o pedido.')}
+      return head((fechado ? 'Pedido ' : 'Orçamento ') + p.orc, 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.resp ? al('tv topo', 'ok', R.resp[0].toUpperCase() + R.resp.slice(1)) : ''}${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : orcado ? al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor. As caixas estão guardadas para ele.') : fechado ? al('tv', 'ok', E.teste ? 'Pedido aprovado. No teste a venda é de mentira: nada mudou no e-Gestor.' : 'Pedido aprovado. A venda ' + p.orc + ' está no e-Gestor, com a conta a receber.') : al('ta', 'orc', 'Esperando o Rodrigo aprovar o pedido.')}
         ${itensOrc(p)}${bt(orcado ? 'p' : 's', fechado ? 'Mandar o pedido (PDF)' : 'Mandar o orçamento (PDF)', 'pdf', id, 'orc')}${orcado ? `<div class="r"><button class="link x" data-a="ir" data-v="pedido/${id}">${ic('ed', 20)}Mudar</button><button class="link" data-a="cancelar" data-v="${id}">${ic('x', 20)}Cliente desistiu</button></div>` : ''}${nota}</main>${orcado ? `<footer class="ft">${bt('g', 'Cliente fechou: virar pedido', 'virarPedido', id, 'ok')}</footer>` : ''}`;
     },
     // Última conferência antes da nota: o que está aqui é o que vai para a Sefaz e para o banco.
@@ -264,7 +277,7 @@
     },
     separar(id) {
       const p = E.pedidos.find(x => x.id === id); if (!p) return trocar('entregas'); const falta = p.caixas.filter(c => !c.conf);
-      return head('Separar pedido', 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">Pegue ${p.caixas.length === 1 ? 'esta caixa' : 'estas ' + p.caixas.length + ' caixas'} no freezer</div></div>${R.lendo ? esp(R.lendo) : ''}${R.erro ? al('tr', 'al', R.erro) : ''}
+      return head('Separar pedido', 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">Pegue ${p.caixas.length === 1 ? 'esta caixa' : 'estas ' + p.caixas.length + ' caixas'} no freezer</div></div>${R.resp ? al('tv topo', 'ok', R.resp[0].toUpperCase() + R.resp.slice(1)) : ''}${R.lendo ? esp(R.lendo) : ''}${R.erro ? al('tr', 'al', R.erro) : ''}
         ${p.caixas.map(c => `<div class="c ${c.conf ? '' : 'foco'}"><div class="r">${ck(c.conf)}<div class="x"><b>${esc(c.prod)}</b></div>${peso(c.kg)}</div><div class="k" style="margin:8px 0 0 42px">Vence ${br(c.val)}${c.lote ? ', lote ' + esc(c.lote) : ''}${c.num ? '<br>Caixa nº ' + esc(c.num) : ''}</div>${c.conf ? '<div style="margin:8px 0 0 42px;color:#14522b;font-weight:700">Etiqueta confere</div>' : ''}</div>`).join('')}
         ${falta.length ? al('tc', 'al', 'Se a caixa for outra, o app avisa antes de ela sair com o cliente errado.') : al('tv', 'ok', p.nf ? 'Tudo separado. Já pode entregar.' : 'Tudo separado. Falta só a nota fiscal.')}${falta.length && R.mao ? sec('Conferir no olho') + falta.map(c => item(c.prod + ', ' + kg(c.kg), 'Toque se o peso e a validade da etiqueta são estes', '', 'confereMao', c.id)).join('') : ''}${falta.length && !R.mao ? `<button class="link" data-a="mao">A etiqueta não lê? Conferir no olho</button>` : ''}</main>
         <footer class="ft">${falta.length ? bt('p', 'Fotografar a etiqueta', 'fotoSeparar', id, 'cam') : p.nf ? bt('p', 'Entregar', 'ir', 'entregar/' + id, 'car') : bt('s', 'Voltar aos pedidos', 'ir', 'entregas')}</footer>`;
@@ -422,25 +435,28 @@
     try { const foram = Fila.enviados.slice(), n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); montar(); return true; } catch (e) { B.aviso(e.message, 8000); return false; }
   }
 
-  // Avisos da tela inicial, os vermelhos primeiro.
+  // Avisos da tela inicial. Em cima, com cor forte, o que um está esperando do outro ou acabou de responder; depois os vermelhos.
   function listaAvisos() {
-    const h = B.hoje(), a = [], P = E.pedidos, dono = gestao();
-    if (dono) P.filter(p => p.sit === 'Aguardando').forEach(p => a.push(al('tr', 'orc', `${p.cliente}: pedido para aprovar.`, 'ir', 'aprovar/' + p.id)));
-    if (dono) P.filter(p => p.sit === 'Preço').forEach(p => a.push(al('tr', 'tag', `${p.cliente}: preço abaixo do limite para liberar.`, 'ir', 'pronto/' + p.id)));
+    const h = B.hoje(), a = [], P = E.pedidos, dono = gestao(), minha = p => p.quem === eu.nome;
+    if (dono) P.filter(p => p.sit === 'Preço').forEach(p => a.push(al('tr topo', 'tag', `${p.cliente}: ${p.quem === eu.nome ? '' : p.quem + ' pediu '}preço abaixo do limite para liberar.`, 'ir', 'pronto/' + p.id)));
+    if (dono) P.filter(p => p.sit === 'Aguardando').forEach(p => a.push(al('tr topo', 'orc', `${p.cliente}: pedido para aprovar.`, 'ir', 'aprovar/' + p.id)));
     if (dono) novos.forEach(n => a.push(al('tr', 'tag', `Chegou a nota ${n.nota}: preços para você conferir.`, 'ir', 'conferir/' + n.chave)));
-    if (dono) CAD().forEach(c => a.push(al('tr', 'ed', `${c.ficha.fantasia || c.nome}: cliente novo para ${c.sit === 'Enviando' ? 'terminar de cadastrar' : 'conferir'}.`, 'ir', 'clientenovo/' + c.id)));
-    if (dono && (compraDe() || {}).sit === 'Enviado') a.push(al('tr', 'lis', 'Pedido ao fornecedor pronto para você conferir.', 'ir', 'compra'));
+    if (dono) CAD().forEach(c => a.push(al('tr topo', 'ed', `${c.ficha.fantasia || c.nome}: cliente novo para ${c.sit === 'Enviando' ? 'terminar de cadastrar' : 'conferir'}.`, 'ir', 'clientenovo/' + c.id)));
+    if (dono && (compraDe() || {}).sit === 'Enviado') a.push(al('tr topo', 'lis', 'Pedido ao fornecedor pronto para você conferir.', 'ir', 'compra'));
     P.filter(p => p.sit === 'Enviando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: o envio ao e-Gestor não terminou.`, 'ir', 'pronto/' + p.id)));
     if (dono) P.filter(p => p.sit === 'Aprovando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: a aprovação não terminou.`, 'ir', 'aprovar/' + p.id)));
     if (dono) P.filter(p => ['Aprovado', 'Separado'].includes(p.sit) && !p.nf).forEach(p => a.push(al('tr', 'orc', `${p.cliente}: falta emitir a nota fiscal.`, 'ir', 'pronto/' + p.id)));
     const esp_ = P.filter(p => p.sit === 'Orçado'); if (esp_.length) a.push(al('ta', 'orc', B.pl(esp_.length, 'orçamento esperando', 'orçamentos esperando') + ' o cliente.', 'ir', esp_.length > 1 ? 'entregas' : 'pronto/' + esp_[0].id));
     P.filter(p => p.sit === 'Saiu').forEach(p => a.push(al('ta', 'car', `${p.cliente}: saiu com ${p.entregador}. Falta o canhoto.`, 'ir', 'entregar/' + p.id)));
-    P.filter(p => p.sit === 'Devolvido').forEach(p => a.push(al('ta', 'orc', `${p.cliente}: orçamento devolvido.`, 'ir', 'pedido/' + p.id)));
-    P.filter(p => p.sit === 'Aprovado').forEach(p => a.push(al('tv', 'ok', `${p.cliente}: aprovado, já pode separar.`, 'ir', 'separar/' + p.id)));
+    P.filter(p => p.sit === 'Devolvido').forEach(p => a.push(minha(p) && !dono ? al('tr topo', 'orc', `${p.cliente}: devolvido. ${p.motivo || 'Veja e corrija.'}`, 'ir', 'pedido/' + p.id) : al('ta', 'orc', `${p.cliente}: orçamento devolvido${minha(p) ? '' : ', com ' + p.quem}.`, 'ir', 'pedido/' + p.id)));
+    P.filter(p => p.resp && minha(p)).forEach(p => a.push(al('tv topo', 'ok', `${p.cliente}: ${RESP[p.resp]}`, 'ir', (p.resp === 'aprovado' && p.sit === 'Aprovado' ? 'separar/' : 'pronto/') + p.id)));
+    (E.respCad || []).forEach(c => a.push(al(c.tipo === 'cadastrado' ? 'tv topo' : 'tr topo', 'ed', c.nome + (c.tipo === 'cadastrado' ? ': cliente cadastrado. Já pode fazer orçamento.' : ': cadastro recusado. Fale com o Rodrigo.'), 'vistoCad', c.id)));
+    if (!dono) P.filter(p => minha(p) && ['Preço', 'Aguardando', 'Aprovando'].includes(p.sit)).forEach(p => a.push(al('ta', 'orc', `${p.cliente}: esperando o Rodrigo ${p.sit === 'Preço' ? 'liberar o preço' : 'aprovar'}.`, 'ir', 'pronto/' + p.id)));
+    P.filter(p => p.sit === 'Aprovado' && !(p.resp && minha(p))).forEach(p => a.push(al('tv', 'ok', `${p.cliente}: aprovado, já pode separar.`, 'ir', 'separar/' + p.id)));
     E.recebimentos.filter(r => !r.erro).forEach(r => a.push(al('ta', 'cam', r.tipo === 'Nota' ? `Recebimento da nota ${r.nota} está aberto.` : 'Cadastro das caixas do freezer está aberto.', 'ir', 'rec/' + r.id)));
     if (!E.freezer.ultima || E.freezer.ultima.data !== h) a.push(al('ta', 'tmp', 'Falta medir a temperatura de hoje.', 'ir', 'freezer'));
     const venc = E.caixas.filter(c => c.sit === 'Estoque' && B.dias(c.val) <= 10); if (venc.length) a.push(al('tr', 'cx', B.pl(venc.length, 'caixa vence', 'caixas vencem') + ' em até 10 dias.', 'ir', 'estoque'));
-    const peso_ = x => x.includes('"al tr"') ? 0 : x.includes('"al ta"') ? 1 : 2; return a.sort((x, y) => peso_(x) - peso_(y));
+    const peso_ = x => x.includes(' topo"') ? 0 : x.includes('"al tr"') ? 1 : x.includes('"al ta"') ? 2 : 3; return a.sort((x, y) => peso_(x) - peso_(y));
   }
   // A tela inicial cabe inteira no celular: mostra quantos avisos couberem, os mais urgentes em cima, e um botão para ver o resto.
   function encaixar() {
@@ -449,10 +465,13 @@
     do { l.forEach((x, k) => { x.hidden = k >= n; }); b.hidden = n >= l.length; b.textContent = `Ver todos os ${l.length} avisos`; } while (document.documentElement.scrollHeight > innerHeight + 1 && --n > 0);
   }
 
+  const RESP = { liberado: 'o Rodrigo liberou o preço. Já pode mandar o orçamento.', aprovado: 'o Rodrigo aprovou o pedido. Já pode separar.' };
   let tela = '';
   function desenhar() {
     const [v, id] = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/'), nome = !B.guarda('token') ? 'entrar' : v === 'entrar' || !V[v] ? 'inicio' : v, chave = nome + '/' + (id || '');
     if (chave !== tela) { const leva = R.leva; R = leva || {}; tela = chave; scrollTo(0, 0); }
+    // Abriu o pedido: a resposta do Rodrigo aparece nele e sai dos avisos.
+    if (E && ['pronto', 'separar'].includes(nome)) { const p = E.pedidos.find(x => x.id === id); if (p && p.resp && p.quem === eu.nome) { R.resp = RESP[p.resp]; p.resp = ''; Fila.por('respostaVista', { pedido: id }); } }
     if (nome !== 'entrar' && !E) { document.body.classList.remove('fixa'); app.innerHTML = `<div class="capa"><img src="icons/logo.png" alt="Carnelo"></div>${carregando || navigator.onLine ? esp('Buscando os dados') : `<main class="m">${al('ta', 'al', 'Sem internet. Conecte uma vez para carregar os dados.')}</main>`}${carregando ? '' : `<main class="m">${bt('s', 'Tentar de novo', 'atualizar')}</main>`}`; return; }
     const f = document.activeElement, foco = f && f.id && app.contains(f) ? [f.id, f.selectionStart] : null, html = V[nome](id); if (typeof html !== 'string') return;
     const sigAntes = document.getElementById('sig'); app.innerHTML = (E && E.teste && nome !== 'entrar' ? `<div class="faixa">${eu && eu.de ? 'MODO TESTE. Vendo como ' + esc(eu.nome) + '.' : 'MODO TESTE. Nada é gravado' + (nome === 'inicio' ? '.' : ' de verdade.')}${nome === 'inicio' ? (eu.de ? [['', 'Voltar para ' + eu.de]] : (E.outros || []).map(n => [n, 'Ver como ' + n])).map(x => `<button data-a="verComo" data-v="${esc(x[0])}">${esc(x[1])}</button>`).join('') : ''}</div>` : '') + html;
@@ -485,7 +504,7 @@
   }
   const jaTem = (id, c) => !!c.num && E.caixas.concat((E.recebimentos.find(x => x.id === id) || { caixas: [] }).caixas).some(x => x.num === c.num);
   const A = {
-    ir: v => ir(v), recarregar: () => { R = {}; desenhar(); }, atualizar: () => { atualizar(); desenhar(); }, sair: () => { if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar de pessoa.'); sair(); },
+    ir: v => ir(v), vistoCad: v => { const c = E.respCad.find(x => x.id === v); Fila.por('respostaVista', { cadastro: v }); ir(c.tipo === 'cadastrado' ? 'orcamento' : 'avisos'); }, recarregar: () => { R = {}; desenhar(); }, atualizar: () => { atualizar(); desenhar(); }, sair: () => { if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar de pessoa.'); sair(); },
     quem: v => { R = { nomes: R.nomes, nome: v }; desenhar(); }, ativar: () => { R.ativar = !R.ativar; desenhar(); },
     async entrar(v, b) { if (!/^\d{6}$/.test(R.pin || '')) return B.aviso('O PIN tem 6 números.'); b.disabled = true;
       try { const r = await B.pedir('entrar', { nome: R.nome, pin: R.pin, codigo: R.ativar ? R.codigo || ' ' : undefined }); B.guarda('token', r.token); eu = { nome: r.nome, papel: r.papel }; B.guarda('eu', eu); R = {}; trocar(''); atualizar(); desenhar(); Fila.enviar(); }
@@ -612,7 +631,7 @@
     mandarXml: v => comErro(() => mandar(new File([R.x.xml], `NF-${v}.xml`, { type: 'text/xml' }))),
     async verComo(v) {
       if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar.'); const antes = B.guarda('como'); B.guarda('como', v || null);
-      try { base = await B.pedir('estado'); Fila.enviados = []; eu = base.eu; docs = null; B.guarda('docs', null); novosEm = 0; novos = []; verNovos(); B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
+      try { base = await B.pedir('estado'); Fila.enviados = []; eu = base.eu; docs = null; B.guarda('docs', null); novosEm = 0; novos = []; verNovos(); B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); vistos = topos(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
     },
     async nf(v, b) { if (await direto(b, 'notaEmitida', { pedido: v })) { await atualizar(true); desenhar(); } },
     async fotoSeparar(id) {
@@ -643,9 +662,10 @@
   app.addEventListener('change', e => { if (e.target.dataset.a === 'prod') { R.prod = e.target.value; desenhar(); } });
   addEventListener('resize', encaixar); if (document.fonts) document.fonts.ready.then(encaixar);
   document.addEventListener('visibilitychange', () => { if (document.hidden) guardarC(); }); addEventListener('pagehide', () => { guardarC(); });
-  addEventListener('hashchange', async () => { if (salvarC) await guardarC(); desenhar(); if (['', '#/', '#/entregas', '#/estoque', '#/precos'].includes(location.hash)) atualizar(true); });
+  addEventListener('hashchange', async () => { if (avisei) { avisei = 0; document.getElementById('aviso').hidden = true; } if (salvarC) await guardarC(); desenhar(); if (['', '#/', '#/entregas', '#/estoque', '#/precos'].includes(location.hash)) atualizar(true); });
   document.addEventListener('fila', () => { montar(); if (/^compra/.test(tela) && digitando()) selo(1); else desenhar(); }); document.addEventListener('enviado', () => { selo(1); atualizar(true); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.querySelector('.cam')) { atualizar(true); Fila.enviar(); } });
+  setInterval(olhar, 30000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
   Fila.carregar().then(() => { montar(); desenhar(); atualizar(!!base); Fila.enviar(); });
 })();
