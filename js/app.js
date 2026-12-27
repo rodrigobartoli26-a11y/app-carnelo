@@ -1,7 +1,7 @@
 // Telas do app da Carnelo. O estado vem do servidor, fica guardado no celular e recebe por cima o que ainda está na fila.
 (function () {
   const { ic, esc, kg, rs, br } = B, $ = s => document.querySelector(s), app = document.getElementById('app');
-  let base = B.guarda('estado') || null, E = null, eu = B.guarda('eu') || null, R = {}, carregando = false, denovo = false, T = {}; // R: rascunho da tela atual; T: ids de envios diretos ainda sem resposta
+  let base = B.guarda('estado') || null, E = null, eu = B.guarda('eu') || null, R = {}, carregando = false, denovo = false, fresco = 0, ocupado = false, T = {}; // R: rascunho da tela atual; T: ids de envios diretos ainda sem resposta
   const gestao = () => eu && eu.papel === 'Gestão', ir = h => { location.hash = '#/' + h; }, trocar = h => { location.replace('#/' + h); };
 
   // ---------------------------------------------------------------- estado
@@ -23,16 +23,27 @@
   }
   const digitando = () => { const f = document.activeElement; if (document.querySelector('.folha')) return true; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
   async function atualizar(quieto) {
-    if (!B.guarda('token')) return; if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
-    try { base = await B.pedir('estado'); Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); }
+    if (!B.guarda('token')) return; if (fresco && Date.now() - fresco < 4000) { fresco = 0; if (!digitando()) desenhar(); return; } if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
+    try { const n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); }
     catch (e) { if (e.sessao) sair(true); else if (!quieto || !base) { B.aviso(e.message); if (!base) desenhar(); } } finally { carregando = false; if (denovo) { denovo = false; atualizar(true); } }
   }
   // Envio que precisa de resposta na hora. Repete com o mesmo id se a internet cair, para nunca gravar duas vezes.
   async function direto(botao, acao, dados, chave) {
     const k = chave || acao; T[k] = T[k] || B.novoId(); const txt = botao && botao.innerHTML; if (botao) { botao.disabled = true; botao.textContent = 'Enviando'; }
-    try { const r = await B.pedir(acao, dados, T[k], 90000); delete T[k]; return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
+    try { const foram = Fila.enviados.slice(), r = await B.pedir(acao, dados, T[k], 90000, undefined, true); delete T[k]; if (r.estado) { base = r.estado; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); montar(); fresco = Date.now(); } return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
   }
-  function sair(venceu) { B.guarda('token', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
+  // Cobre a tela enquanto o servidor responde, para ninguém tocar duas vezes.
+  const ESPERA = { entrar: 'Entrando', enviarPedido: 'Criando o orçamento', concluirOrc: 'Concluindo', virarPedido: 'Enviando o pedido', cancelar: 'Cancelando', aprovar: 'Aprovando o pedido', devolver: 'Devolvendo', pdf: 'Montando o PDF', buscarNota: 'Buscando a nota', mandarNota: 'Abrindo a nota', nf: 'Salvando', pedirCadastro: 'Cadastrando', recusarCadastro: 'Recusando', estoqueTeste: 'Criando o estoque', verComo: 'Trocando' };
+  async function ocupar(texto, promessa) {
+    ocupado = true; const e = document.createElement('div'); e.className = 'ocupado'; e.setAttribute('role', 'status'); e.innerHTML = `<div><i></i><b>${esc(texto)}</b><span>Aguarde, não precisa tocar de novo.</span></div>`;
+    const t = setTimeout(() => document.body.append(e), 80); try { await promessa; } finally { clearTimeout(t); e.remove(); ocupado = false; }
+  }
+  // Manda o arquivo pelo celular (WhatsApp, e-mail) ou baixa, no computador.
+  async function mandar(f) {
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'NotAllowedError') B.aviso('PDF pronto. Toque de novo para mandar.'); } }
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
+  }
+  function sair(venceu) { B.guarda('token', null); B.guarda('como', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
 
   // ---------------------------------------------------------------- pedaços de tela
   const head = (t, v) => `<header class="h"><button class="volta" data-a="ir" data-v="${v || ''}" aria-label="Voltar">${ic('back', 26)}</button><h1>${esc(t)}</h1><img src="icons/emblema.png" alt=""></header>`;
@@ -70,8 +81,8 @@
       if (!E.freezer.ultima || E.freezer.ultima.data !== h) a.push(al('ta', 'tmp', 'Falta medir a temperatura de hoje.', 'ir', 'freezer'));
       const venc = E.caixas.filter(c => c.sit === 'Estoque' && B.dias(c.val) <= 10); if (venc.length) a.push(al('tr', 'cx', B.pl(venc.length, 'caixa vence', 'caixas vencem') + ' em até 10 dias.', 'ir', 'estoque'));
       const m = (i, t, v, w) => `<button class="${w || ''}" data-a="ir" data-v="${v}">${ic(i, w ? 38 : 34)}<span>${t}</span></button>`;
-      return `<div class="capa"><img src="icons/logo.png" alt="Carnelo Distribuidora de Carnes"></div><main class="m"><div class="r"><div class="x big">Olá, ${esc(eu.nome)}</div><button class="link" data-a="sair">Trocar pessoa</button></div>
-        <nav class="menu">${m('orc', 'Orçamento', 'orcamento', 'w')}${m('cam', 'Receber carne', 'receber')}${m('car', 'Pedidos e entregas', 'entregas')}${m('cx', 'Estoque', 'estoque')}${m('tmp', 'Freezer', 'freezer')}</nav>${a.join('')}</main>`;
+      return `<div class="capa"><img src="icons/logo.png" alt="Carnelo Distribuidora de Carnes"></div><main class="m">${eu.de ? bt('s', 'Voltar para ' + eu.de, 'verComo', '', 'back') : ''}<div class="r"><div class="x big">Olá, ${esc(eu.nome)}</div><button class="link" data-a="sair">Trocar pessoa</button></div>
+        <nav class="menu">${m('orc', 'Orçamento', 'orcamento', 'w')}${m('cam', 'Receber carne', 'receber')}${m('car', 'Pedidos e entregas', 'entregas')}${m('cx', 'Estoque', 'estoque')}${m('tmp', 'Freezer', 'freezer')}</nav>${a.join('')}${(E.outros || []).map(n => `<button class="link" data-a="verComo" data-v="${esc(n)}">${ic('go', 20)}Testar o app como o ${esc(n)} vê</button>`).join('')}</main>`;
     },
     estoque() {
       const q = B.sem(R.q), f = c => !q || B.sem([c.prod, c.lote, c.num].join(' ')).includes(q), l = livres().filter(f), res = E.caixas.filter(c => ['Pedido', 'Reservado'].includes(c.sit)).filter(f).sort(porVal);
@@ -169,9 +180,9 @@
     pronto(id) {
       const p = E.pedidos.find(x => x.id === id), dono = gestao(); if (!p) return trocar(''); if (dono && ['Aguardando', 'Aprovando'].includes(p.sit)) return trocar('aprovar/' + id); if (p.sit === 'Devolvido') return trocar('pedido/' + id);
       if (p.sit === 'Enviando') return head(p.cliente) + `<main class="m">${al('tr', 'al', 'A resposta do e-Gestor não chegou. Ao tocar em Concluir, o app procura o orçamento antes de criar outro.')}</main><footer class="ft">${bt('g', 'Concluir', 'concluirOrc', id, 'ok')}</footer>`;
-      const orcado = p.sit === 'Orçado', fechado = ['Aprovado', 'Separado', 'Saiu', 'Entregue'].includes(p.sit), nota = !fechado ? '' : sec('Nota fiscal') + (p.nf ? al('tv', 'ok', 'Nota emitida. O pedido pode sair.') : dono ? `<p class="k">${E.teste ? 'Modo teste: não emita nota nenhuma. Toque no botão para continuar.' : 'Emita a nota no e-Gestor, na venda ' + esc(p.orc) + ', e avise aqui. O pedido só sai depois dela.'}</p>` + bt('s', 'Nota emitida, pode sair', 'nf', id, 'ok') : al('tc', 'orc', 'O Rodrigo emite a nota. O pedido só sai depois dela.'));
-      return head((fechado ? 'Pedido ' : 'Orçamento ') + p.orc, 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : orcado ? al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor. As caixas estão guardadas para ele.') : fechado ? al('tv', 'ok', 'Pedido aprovado.') : al('ta', 'orc', 'Esperando o Rodrigo aprovar o pedido.')}
-        ${itensOrc(p)}${bt(orcado ? 'p' : 's', 'Mandar o PDF para o cliente', 'pdf', id, 'orc')}${orcado ? `<div class="r"><button class="link x" data-a="ir" data-v="pedido/${id}">${ic('ed', 20)}Mudar</button><button class="link" data-a="cancelar" data-v="${id}">${ic('x', 20)}Cliente desistiu</button></div>` : ''}${nota}</main>${orcado ? `<footer class="ft">${bt('g', 'Cliente fechou: virar pedido', 'virarPedido', id, 'ok')}</footer>` : ''}`;
+      const orcado = p.sit === 'Orçado', fechado = ['Aprovado', 'Separado', 'Saiu', 'Entregue'].includes(p.sit), nota = !fechado ? '' : sec('Nota fiscal') + (p.nf ? al('tv', 'ok', 'Nota emitida. O pedido pode sair.') + bt('p', 'Mandar a nota para o cliente', 'mandarNota', id, 'orc') : dono ? `<p class="k">${E.teste ? 'Modo teste: o app cria uma nota de exemplo, sem valor, para você ver como fica.' : 'Emita a nota no e-Gestor, na venda ' + esc(p.orc) + '. Depois toque aqui e o app traz o PDF dela. O pedido só sai com a nota.'}</p>` + bt('p', E.teste ? 'Criar nota de exemplo' : 'Buscar a nota no e-Gestor', 'buscarNota', id, 'orc') + (R.semNota ? `<button class="link" data-a="nf" data-v="${id}">${ic('ok', 20)}Já emiti, liberar sem o PDF</button>` : '') : al('tc', 'orc', 'O Rodrigo emite a nota. O pedido só sai depois dela.'));
+      return head((fechado ? 'Pedido ' : 'Orçamento ') + p.orc, 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : orcado ? al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor. As caixas estão guardadas para ele.') : fechado ? al('tv', 'ok', E.teste ? 'Pedido aprovado. No teste a venda é de mentira: nada mudou no e-Gestor.' : 'Pedido aprovado. No e-Gestor o orçamento virou venda.') : al('ta', 'orc', 'Esperando o Rodrigo aprovar o pedido.')}
+        ${itensOrc(p)}${bt(orcado ? 'p' : 's', fechado ? 'Mandar o pedido (PDF)' : 'Mandar o orçamento (PDF)', 'pdf', id, 'orc')}${orcado ? `<div class="r"><button class="link x" data-a="ir" data-v="pedido/${id}">${ic('ed', 20)}Mudar</button><button class="link" data-a="cancelar" data-v="${id}">${ic('x', 20)}Cliente desistiu</button></div>` : ''}${nota}</main>${orcado ? `<footer class="ft">${bt('g', 'Cliente fechou: virar pedido', 'virarPedido', id, 'ok')}</footer>` : ''}`;
     },
     entregas() {
       const P = E.pedidos.slice().reverse(), g = s => P.filter(p => s.includes(p.sit)), info = p => B.pl(p.caixas.length, 'caixa', 'caixas') + ', ' + kg(p.kg), dono = gestao();
@@ -192,7 +203,7 @@
     entregar(id) {
       const p = E.pedidos.find(x => x.id === id); if (!p || !['Separado', 'Saiu'].includes(p.sit)) return trocar('entregas'); const saiu = p.sit === 'Saiu', cab = `<div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}: ${esc([...new Set(p.caixas.map(c => c.prod))].join(', '))}</div></div>`, tmp = `<div class="c linhas"><label class="r"><span style="width:auto;flex:1;color:inherit;font-size:16px">Temperatura na saída (°C)</span><input data-r="temp" inputmode="text" style="flex:none;width:92px" value="${esc(R.temp)}"></label></div>`;
       const quem = saiu ? '' : `<div class="r"><span class="x sec" style="margin:0">Quem vai levar?</span><span class="sn"><button data-a="fora" data-v="" class="${R.fora ? '' : 'on'}" aria-pressed="${!R.fora}">Nós</button><button data-a="fora" data-v="1" class="${R.fora ? 'on' : ''}" aria-pressed="${!!R.fora}">De fora</button></span></div>`;
-      if (R.fora && !saiu) return head('Entregar pedido', 'entregas') + `<main class="m">${cab}${quem}<label class="sec" for="entregador">Entregador</label><input class="in" id="entregador" data-r="entregador" autocomplete="off" maxlength="80" placeholder="Nome, telefone ou placa" value="${esc(R.entregador)}">${tmp}${al('ta', 'orc', 'Mande a nota impressa com ele. O cliente assina o canhoto e o entregador manda a foto para você.')}</main><footer class="ft">${bt('p', 'Saiu para entrega', 'sair', id, 'car')}</footer>`;
+      if (R.fora && !saiu) return head('Entregar pedido', 'entregas') + `<main class="m">${cab}${quem}<label class="sec" for="entregador">Entregador</label><input class="in" id="entregador" data-r="entregador" autocomplete="off" maxlength="80" placeholder="Nome, telefone ou placa" value="${esc(R.entregador)}">${tmp}${al('ta', 'orc', 'Mande a nota impressa com ele. O cliente assina o canhoto e o entregador manda a foto para você.')}</main><footer class="ft">${bt('p', 'Saiu para entrega', 'saiuEntrega', id, 'car')}</footer>`;
       if (saiu) return head('Confirmar entrega', 'entregas') + `<main class="m">${cab}${al('tc', 'car', `Saiu com ${p.entregador} em ${br(p.saiu)}, ${p.saiu.slice(11)}.`)}<label class="sec" for="recebeu">Quem recebeu?</label><input class="in" id="recebeu" data-r="recebeu" autocomplete="off" placeholder="Nome que está no canhoto" value="${esc(R.recebeu)}">${R.foto ? `<img class="foto" src="${R.foto}" alt="Canhoto assinado">` : ''}${bt('s', R.foto ? 'Trocar a foto' : 'Foto do canhoto assinado', 'fotoComp', '', 'cam')}</main><footer class="ft">${bt('g', 'Confirmar entrega', 'confirmarEntrega', id, 'ok')}</footer>`;
       return head('Entregar pedido', 'entregas') + `<main class="m">${cab}${quem}
         <label class="sec" for="recebeu">Quem recebeu?</label><input class="in" id="recebeu" data-r="recebeu" autocomplete="off" placeholder="Nome de quem assinou" value="${esc(R.recebeu)}">
@@ -231,7 +242,7 @@
     if (chave !== tela) { const leva = R.leva; R = leva || {}; tela = chave; scrollTo(0, 0); }
     if (nome !== 'entrar' && !E) { app.innerHTML = `<div class="capa"><img src="icons/logo.png" alt="Carnelo"></div>${carregando || navigator.onLine ? esp('Buscando os dados') : `<main class="m">${al('ta', 'al', 'Sem internet. Conecte uma vez para carregar os dados.')}</main>`}${carregando ? '' : `<main class="m">${bt('s', 'Tentar de novo', 'atualizar')}</main>`}`; return; }
     const f = document.activeElement, foco = f && f.id && app.contains(f) ? [f.id, f.selectionStart] : null, html = V[nome](id); if (typeof html !== 'string') return;
-    const sigAntes = document.getElementById('sig'); app.innerHTML = (E && E.teste && nome !== 'entrar' ? '<div class="faixa">MODO TESTE. Nada é gravado de verdade.</div>' : '') + html;
+    const sigAntes = document.getElementById('sig'); app.innerHTML = (E && E.teste && nome !== 'entrar' ? `<div class="faixa">${eu && eu.de ? 'MODO TESTE. Vendo como ' + esc(eu.nome) + '.' : 'MODO TESTE. Nada é gravado de verdade.'}</div>` : '') + html;
     if (foco) { const n = document.getElementById(foco[0]); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(foco[1], foco[1]); } catch (e) { /* campo sem cursor */ } } }
     const s = document.getElementById('sig'); if (s) { if (sigAntes && R.assinou) s.replaceWith(sigAntes); else assinatura(s); }
   }
@@ -328,12 +339,23 @@
     async estoqueTeste(v, b) { const r = await direto(b, 'estoqueTeste', {}); if (r) { await atualizar(true); desenhar(); B.aviso(r.caixas ? r.caixas + ' caixas de teste no estoque.' : 'Estoque de teste pronto.'); } },
     async devolver(v, b) { if (!R.dev) { R.dev = 1; desenhar(); document.getElementById('mot').focus(); return; } if (!(R.motivo || '').trim()) return B.aviso('Escreva o motivo.'); if (await direto(b, 'devolver', { pedido: v, motivo: R.motivo })) { B.aviso('Devolvido para o Nicolas.'); ir(''); atualizar(true); } },
     async aprovar(v, b) { const p = E.pedidos.find(x => x.id === v), r = await direto(b, 'aprovar', { pedido: v, total: p.total }, 'aprovar' + v); await atualizar(true); if (r) { B.aviso('Pedido aprovado. Já pode separar.'); trocar('pronto/' + v); } },
-    async pdf(v, b) {
-      const t = b.innerHTML; b.disabled = true; b.textContent = 'Montando o PDF';
+    async pdf(v) {
+      const venda = ['Aprovado', 'Separado', 'Saiu', 'Entregue'].includes(E.pedidos.find(x => x.id === v).sit);
       try {
-        if (!R.pdf) { const d = await B.pedir('pdf', { pedido: v }); R.pdf = new File([await Pdf.gerar(d)], `Orcamento-${d.orc}-Carnelo.pdf`, { type: 'application/pdf' }); const l = new FileReader(); l.onload = () => B.pedir('guardarPdf', { pedido: v, pdf: l.result }, B.novoId(), 90000).catch(e => console.error(e)); l.readAsDataURL(R.pdf); }
-        if (navigator.canShare && navigator.canShare({ files: [R.pdf] })) { try { await navigator.share({ files: [R.pdf] }); } catch (e) { if (e.name === 'NotAllowedError') B.aviso('PDF pronto. Toque de novo para mandar.'); } } else { const a = document.createElement('a'); a.href = URL.createObjectURL(R.pdf); a.download = R.pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
-      } catch (e) { B.aviso(e.message); } b.disabled = false; b.innerHTML = t;
+        if (!R.pdf || R.pdfVenda !== venda) { const d = await B.pedir('pdf', { pedido: v }); R.pdf = new File([await Pdf.gerar(d)], `${d.venda ? 'Pedido' : 'Orcamento'}-${d.orc}-Carnelo.pdf`, { type: 'application/pdf' }); R.pdfVenda = venda; const l = new FileReader(); l.onload = () => B.pedir('guardarPdf', { pedido: v, venda: d.venda, pdf: l.result }, B.novoId(), 90000).catch(e => console.error(e)); l.readAsDataURL(R.pdf); }
+        await mandar(R.pdf);
+      } catch (e) { if (e.sessao) sair(true); B.aviso(e.message); }
+    },
+    async mandarNota(v) {
+      try {
+        if (!R.nota) { const n = await B.pedir('notaPdf', { pedido: v }, undefined, 90000), d = n.teste ? await Pdf.gerar({ ...await B.pedir('pdf', { pedido: v }), nota: true }) : await (await fetch(n.pdf)).blob(); R.nota = new File([d], `Nota-${n.num}-Carnelo.pdf`, { type: 'application/pdf' }); }
+        await mandar(R.nota);
+      } catch (e) { if (e.sessao) sair(true); B.aviso(e.message, 8000); }
+    },
+    async buscarNota(v, b) { const r = await direto(b, 'buscarNota', { pedido: v }); await atualizar(true); if (!r) R.semNota = 1; else B.aviso(E.teste ? 'Nota de exemplo pronta.' : 'Nota ' + r.num + ' encontrada.'); desenhar(); },
+    async verComo(v) {
+      if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar.'); const antes = B.guarda('como'); B.guarda('como', v || null);
+      try { base = await B.pedir('estado'); Fila.enviados = []; eu = base.eu; B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
     },
     async nf(v, b) { if (await direto(b, 'notaEmitida', { pedido: v })) { await atualizar(true); desenhar(); } },
     async fotoSeparar(id) {
@@ -346,13 +368,13 @@
     },
     mao: () => { R.mao = 1; desenhar(); }, async confereMao(v) { const p = E.pedidos.find(x => x.caixas.some(c => c.id === v)); await Fila.por('separar', { pedido: p.id, caixa: v }); },
     fora: v => { R.fora = v; desenhar(); },
-    async sair(id) { if (!(R.entregador || '').trim()) return B.aviso('Escreva o nome do entregador.'); const t = B.num(R.temp); if (R.salvando) return; R.salvando = 1; await Fila.por('sair', { pedido: id, entregador: R.entregador.trim(), temp: isNaN(t) ? '' : t }); B.aviso('Saída registrada. Falta a foto do canhoto.'); ir('entregas'); },
+    async saiuEntrega(id) { if (!(R.entregador || '').trim()) return B.aviso('Escreva o nome do entregador.'); const t = B.num(R.temp); if (R.salvando) return; R.salvando = 1; await Fila.por('sair', { pedido: id, entregador: R.entregador.trim(), temp: isNaN(t) ? '' : t }); B.aviso('Saída registrada. Falta a foto do canhoto.'); ir('entregas'); },
     limparSig: () => { R.assinou = 0; desenhar(); }, async fotoComp() { const f = await Ler.camera('Comprovante', 'Enquadre a assinatura ou a caixa entregue', 'livre'); if (f) { R.foto = f; desenhar(); } },
     async confirmarEntrega(id) { if (!(R.recebeu || '').trim()) return B.aviso('Escreva o nome de quem recebeu.'); if (!R.foto && !(R.assinou > 5)) return B.aviso('Falta a assinatura ou a foto.'); const t = B.num(R.temp), foto = R.foto || sigFoto(); if (R.salvando) return; R.salvando = 1;
       await Fila.por('entregar', { pedido: id, recebeu: R.recebeu, foto, temp: isNaN(t) ? '' : t, dia: B.hoje() }); B.aviso('Entrega registrada.'); ir('entregas'); },
     filaDeNovo: v => Fila.soltar(Fila.itens.find(r => r.n === Number(v))), filaApagar: v => { if (R.certeza !== Number(v)) { R.certeza = Number(v); return desenhar(); } Fila.tirar(Number(v)); }
   };
-  app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName !== 'SELECT' && !b.disabled && A[b.dataset.a]) A[b.dataset.a](b.dataset.v, b); });
+  app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.tagName === 'SELECT' || b.disabled || ocupado || !A[b.dataset.a]) return; const a = b.dataset.a, r = A[a](b.dataset.v, b); if (r && r.then && ESPERA[a]) ocupar(ESPERA[a], r); });
   app.addEventListener('input', e => {
     const t = e.target, d = t.dataset;
     if (d.r) { R[d.r] = t.value; if (d.vivo) desenhar(); }

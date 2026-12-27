@@ -1,4 +1,4 @@
-// PDF do orçamento no padrão da Carnelo (o mesmo do orçamento 7), feito no próprio celular. Medidas em px de uma folha A4 de 794 x 1123.
+// PDF do orçamento e do pedido no padrão da Carnelo (o mesmo do orçamento 7), feito no próprio celular. Medidas em px de uma folha A4 de 794 x 1123.
 (function () {
   const script = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('Não consegui montar o PDF.')); document.head.append(s); });
   const b64 = async u => { const a = new Uint8Array(await (await fetch(u)).arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); };
@@ -11,7 +11,7 @@
     const P = new jspdf.jsPDF({ unit: 'px', format: [794, 1123], hotfixes: ['px_scaling'], compress: true }), V = '#8E0F16', E = 52, D = 742;
     P.addFileToVFS('m5.ttf', f5); P.addFont('m5.ttf', 'M', 'normal'); P.addFileToVFS('m7.ttf', f7); P.addFont('m7.ttf', 'M', 'bold');
     const t = (s, x, y, o) => { o = o || {}; P.setFont('M', o.b ? 'bold' : 'normal'); P.setFontSize((o.t || 15) * 0.75); P.setTextColor(o.c || '#1a1a1a'); const l = P.splitTextToSize(String(s), o.w || 690); P.text(l, x, y, { align: o.d ? 'right' : 'left', lineHeightFactor: 1.5 }); return y + l.length * (o.t || 15) * 1.5; };
-    P.addImage('data:image/png;base64,' + logo, 'PNG', E, 48, 230, 136); t('Orçamento nº ' + d.orc, D, 116, { b: 1, t: 28, c: V, d: 1 }); t(d.data, D, 142, { d: 1 }); P.setFillColor(V); P.rect(E, 206, 690, 3, 'F');
+    P.addImage('data:image/png;base64,' + logo, 'PNG', E, 48, 230, 136); t((d.nota ? 'Nota de teste nº ' : d.venda ? 'Pedido de venda nº ' : 'Orçamento nº ') + d.orc, D, 116, { b: 1, t: 28, c: V, d: 1 }); t(d.data, D, 142, { d: 1 }); if (d.nota) t('SEM VALOR FISCAL. No uso de verdade, aqui vem a nota do e-Gestor.', D, 168, { d: 1, t: 13, c: V, b: 1, w: 440 }); P.setFillColor(V); P.rect(E, 206, 690, 3, 'F');
     let y = t('Cliente', E, 250, { b: 1, t: 13, c: V }) + 3; y = t(d.cli.fantasia, E, y, { b: 1 }); y = t(d.cli.nome, E, y); if (doc(d.cli.doc)) y = t(doc(d.cli.doc), E, y); y = t(d.cli.end, E, y); y = t(d.cli.cid + cep(d.cli.cep), E, y);
     const C = [64, 460, 590, 730]; y += 14;
     const cab = () => { P.setFillColor(V); P.rect(E, y, 690, 40, 'F'); ['Produto', 'Peso líquido', 'Preço por kg', 'Total'].forEach((s, i) => t(s, C[i], y + 25, { b: 1, t: 13, c: '#ffffff', d: i > 0 })); y += 40; };

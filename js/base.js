@@ -25,10 +25,10 @@
     guarda(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('carnelo.' + k)); if (v === null) localStorage.removeItem('carnelo.' + k); else localStorage.setItem('carnelo.' + k, JSON.stringify(v)); } catch (e) { return null; } },
     aviso(t, ms) { const e = document.getElementById('aviso'); e.textContent = t; e.hidden = false; clearTimeout(B._t); B._t = setTimeout(() => { e.hidden = true; }, ms || 5000); },
     // Fala com o servidor. text/plain evita uma checagem do navegador que o Google não responde.
-    async pedir(acao, dados, id, ms, teste) {
+    async pedir(acao, dados, id, ms, teste, comEstado) {
       if (!CONFIG.SERVIDOR) throw Object.assign(new Error('O app ainda não foi ligado à planilha.'), { recusado: true });
       const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 60000); let j;
-      try { const r = await fetch(CONFIG.SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao, dados: dados || {}, id, teste: teste === undefined ? !!B.teste : !!teste, token: B.guarda('token') || '' }), signal: c.signal }); j = await r.json(); }
+      try { const r = await fetch(CONFIG.SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao, dados: dados || {}, id, teste: teste === undefined ? !!B.teste : !!teste, token: B.guarda('token') || '', como: B.guarda('como') || undefined, comEstado: comEstado || undefined }), signal: c.signal }); j = await r.json(); }
       catch (e) { throw Object.assign(new Error(navigator.onLine ? 'O servidor não respondeu. Tente de novo.' : 'Sem internet agora.'), { rede: true }); } finally { clearTimeout(t); }
       if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j); return j;
     }
