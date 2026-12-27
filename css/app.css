@@ -82,3 +82,6 @@ select{appearance:none;-webkit-appearance:none;pointer-events:none;text-overflow
 .ln{display:block;width:100%;background:none;border:0;border-top:1px solid #e0d9d4;padding:13px 14px;text-align:left}.et h2+.ln{border-top:0}
 .ln .falta{color:#694600;font-weight:700;margin-top:6px}.ln .acoes{margin-top:10px}.ln .acoes .b{width:100%}.duas{gap:8px;margin-top:4px}.duas .link{flex:1;font-size:15.5px;justify-content:center;padding:8px 0}
 .dois{margin-top:10px;flex-wrap:nowrap}.dois button{flex:1}.dois .on{background:var(--v);border-color:var(--v)}.dois+.k{margin-top:6px}
+.corte{margin-top:0}.cab{display:block;width:100%;border:0;background:none;padding:13px 14px;text-align:left}.cab .r,.corte .ln .r{gap:10px}.cab b{font-size:17px}.cab+.ln{border-top:1px solid #e0d9d4}.corte .ln{background:#faf8f6}.corte .n{white-space:nowrap}.seta{display:grid;transition:transform .15s;margin-right:-4px}.seta.on{transform:rotate(90deg)}.corte .ln .r{padding-right:26px}
+.lado{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.cab .marca{font-size:15px;color:var(--v)}
