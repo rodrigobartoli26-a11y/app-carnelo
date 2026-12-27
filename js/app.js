@@ -24,7 +24,7 @@
   const digitando = () => { const f = document.activeElement; if (document.querySelector('.folha')) return true; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
   async function atualizar(quieto) {
     if (!B.guarda('token')) return; if (fresco && Date.now() - fresco < 4000) { fresco = 0; if (!digitando()) desenhar(); return; } if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
-    try { const n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); }
+    try { const n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); verNovos(); }
     catch (e) { if (e.sessao) sair(true); else if (!quieto || !base) { B.aviso(e.message); if (!base) desenhar(); } } finally { carregando = false; if (denovo) { denovo = false; atualizar(true); } }
   }
   // Envio que precisa de resposta na hora. Repete com o mesmo id se a internet cair, para nunca gravar duas vezes.
@@ -33,17 +33,26 @@
     try { const foram = Fila.enviados.slice(), r = await B.pedir(acao, dados, T[k], 90000, undefined, true); delete T[k]; if (r.estado) { base = r.estado; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); montar(); fresco = Date.now(); } return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
   }
   // Cobre a tela enquanto o servidor responde, para ninguém tocar duas vezes.
-  const ESPERA = { entrar: 'Entrando', enviarPedido: 'Criando o orçamento', concluirOrc: 'Concluindo', virarPedido: 'Enviando o pedido', cancelar: 'Cancelando', aprovar: 'Aprovando o pedido', devolver: 'Devolvendo', pdf: 'Montando o PDF', buscarNota: 'Buscando a nota', mandarNota: 'Abrindo a nota', nf: 'Salvando', pedirCadastro: 'Cadastrando', recusarCadastro: 'Recusando', estoqueTeste: 'Criando o estoque', verComo: 'Trocando' };
+  const ESPERA = { entrar: 'Entrando', enviarPedido: 'Criando o orçamento', concluirOrc: 'Concluindo', virarPedido: 'Enviando o pedido', cancelar: 'Cancelando', aprovar: 'Aprovando o pedido', devolver: 'Devolvendo', pdf: 'Montando o PDF', buscarNota: 'Buscando a nota', mandarNota: 'Abrindo a nota', nf: 'Salvando', pedirCadastro: 'Cadastrando', recusarCadastro: 'Recusando', estoqueTeste: 'Criando o estoque', verComo: 'Trocando', liberarPreco: 'Liberando o preço', precosOk: 'Atualizando os preços', salvarAjustes: 'Salvando', notaTeste: 'Criando a nota', tabelaPdf: 'Montando a tabela', abrirDoc: 'Buscando o arquivo', mandarDoc: 'Buscando o arquivo', mandarTudo: 'Buscando os arquivos', mandarXml: 'Buscando o arquivo' };
   async function ocupar(texto, promessa) {
     ocupado = true; const e = document.createElement('div'); e.className = 'ocupado'; e.setAttribute('role', 'status'); e.innerHTML = `<div><i></i><b>${esc(texto)}</b><span>Aguarde, não precisa tocar de novo.</span></div>`;
     const t = setTimeout(() => document.body.append(e), 80); try { await promessa; } finally { clearTimeout(t); e.remove(); ocupado = false; }
   }
-  // Manda o arquivo pelo celular (WhatsApp, e-mail) ou baixa, no computador.
+  // Manda um ou mais arquivos pelo celular (WhatsApp, e-mail) ou baixa, no computador.
   async function mandar(f) {
-    if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'NotAllowedError') B.aviso('PDF pronto. Toque de novo para mandar.'); } }
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
+    const fs = [].concat(f); if (navigator.canShare && navigator.canShare({ files: fs })) { try { await navigator.share({ files: fs }); } catch (e) { if (e.name === 'NotAllowedError') B.aviso('PDF pronto. Toque de novo para mandar.'); } }
+    else fs.forEach(x => { const a = document.createElement('a'); a.href = URL.createObjectURL(x); a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); });
   }
-  function sair(venceu) { B.guarda('token', null); B.guarda('como', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
+  async function copiar(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) { /* sem permissão */ } a.remove(); return ok; }
+  }
+  // Preços que esperam o Rodrigo: o servidor olha as notas que chegaram no e-mail. No máximo uma vez a cada 10 minutos.
+  let novos = [], novosEm = 0;
+  async function verNovos(ja) {
+    if (!gestao()) { novos = []; return; } if (!ja && Date.now() - novosEm < 6e5) return; novosEm = Date.now();
+    try { novos = (await B.pedir('precosNovos', {}, undefined, 120000)).notas; if (!digitando()) desenhar(); } catch (e) { novosEm = 0; console.warn(e.message); }
+  }
+  function sair(venceu) { B.guarda('token', null); B.guarda('como', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); B.guarda('docs', null); docs = null; novos = []; novosEm = 0; base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
 
   // ---------------------------------------------------------------- pedaços de tela
   const head = (t, v) => `<header class="h"><button class="volta" data-a="ir" data-v="${v || ''}" aria-label="Voltar">${ic('back', 26)}</button><h1>${esc(t)}</h1><img src="icons/emblema.png" alt=""></header>`;
@@ -54,7 +63,7 @@
   const prazo = v => { const d = B.dias(v); return d < 0 ? tag('tr', 'Vencida') : tag(d <= 10 ? 'tr' : d <= 30 ? 'ta' : 'tv', d === 0 ? 'Vence hoje' : B.pl(d, 'dia', 'dias')); };
   const porVal = (a, b) => a.val.localeCompare(b.val) || a.prod.localeCompare(b.prod), livres = () => E.caixas.filter(c => c.sit === 'Estoque').sort(porVal);
   const nomeCli = c => c.apelido || c.fantasia || c.nome, soma = cs => B.r3(cs.reduce((s, c) => s + c.kg, 0)), sn = (a, v) => `<span class="sn"><button data-a="${a}" data-v="1" class="${v === true ? 'on' : ''}" aria-pressed="${v === true}">Sim</button><button data-a="${a}" data-v="0" class="${v === false ? 'on nao' : ''}" aria-pressed="${v === false}">Não</button></span>`;
-  const itensPed = cs => { const m = {}; cs.forEach(c => { const p = E.produtos.find(x => x.cod === c.codProd) || { preco: 0 }; m[c.codProd] = m[c.codProd] || { nome: c.prod, preco: p.preco, kg: 0, val: c.val }; m[c.codProd].kg = B.r3(m[c.codProd].kg + c.kg); if (c.val < m[c.codProd].val) m[c.codProd].val = c.val; }); return Object.values(m).map(i => ({ ...i, total: B.r2(i.kg * i.preco) })); };
+  const itensPed = (cs, pr) => { const m = {}; cs.forEach(c => { const p = E.produtos.find(x => x.cod === c.codProd) || { preco: 0 }; m[c.codProd] = m[c.codProd] || { cod: c.codProd, nome: c.prod, preco: (pr || {})[c.codProd] || p.preco, tabela: p.preco, min: p.min, custo: p.custo, kg: 0, val: c.val }; m[c.codProd].kg = B.r3(m[c.codProd].kg + c.kg); if (c.val < m[c.codProd].val) m[c.codProd].val = c.val; }); return Object.values(m).map(i => ({ ...i, total: B.r2(i.kg * i.preco) })); };
 
   // ---------------------------------------------------------------- telas
   const V = {
@@ -69,6 +78,8 @@
     inicio() {
       const h = B.hoje(), a = [], P = E.pedidos, dono = gestao();
       if (dono) P.filter(p => p.sit === 'Aguardando').forEach(p => a.push(al('tr', 'orc', `${p.cliente}: pedido para aprovar.`, 'ir', 'aprovar/' + p.id)));
+      if (dono) P.filter(p => p.sit === 'Preço').forEach(p => a.push(al('tr', 'tag', `${p.cliente}: preço abaixo do limite para liberar.`, 'ir', 'pronto/' + p.id)));
+      if (dono) novos.forEach(n => a.push(al('tr', 'tag', `Chegou a nota ${n.nota}: preços para você conferir.`, 'ir', 'conferir/' + n.chave)));
       if (dono) CAD().forEach(c => a.push(al('tr', 'ed', `${c.ficha.fantasia || c.nome}: cliente novo para ${c.sit === 'Enviando' ? 'terminar de cadastrar' : 'conferir'}.`, 'ir', 'clientenovo/' + c.id)));
       P.filter(p => p.sit === 'Enviando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: o envio ao e-Gestor não terminou.`, 'ir', 'pronto/' + p.id)));
       if (dono) P.filter(p => p.sit === 'Aprovando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: a aprovação não terminou.`, 'ir', 'aprovar/' + p.id)));
@@ -82,7 +93,7 @@
       const venc = E.caixas.filter(c => c.sit === 'Estoque' && B.dias(c.val) <= 10); if (venc.length) a.push(al('tr', 'cx', B.pl(venc.length, 'caixa vence', 'caixas vencem') + ' em até 10 dias.', 'ir', 'estoque'));
       const m = (i, t, v, w) => `<button class="${w || ''}" data-a="ir" data-v="${v}">${ic(i, w ? 38 : 34)}<span>${t}</span></button>`;
       return `<div class="capa"><img src="icons/logo.png" alt="Carnelo Distribuidora de Carnes"></div><main class="m">${eu.de ? bt('s', 'Voltar para ' + eu.de, 'verComo', '', 'back') : ''}<div class="r"><div class="x big">Olá, ${esc(eu.nome)}</div><button class="link" data-a="sair">Trocar pessoa</button></div>
-        <nav class="menu">${m('orc', 'Orçamento', 'orcamento', 'w')}${m('cam', 'Receber carne', 'receber')}${m('car', 'Pedidos e entregas', 'entregas')}${m('cx', 'Estoque', 'estoque')}${m('tmp', 'Freezer', 'freezer')}</nav>${a.join('')}${(E.outros || []).map(n => `<button class="link" data-a="verComo" data-v="${esc(n)}">${ic('go', 20)}Testar o app como o ${esc(n)} vê</button>`).join('')}</main>`;
+        <nav class="menu">${m('orc', 'Orçamento', 'orcamento', 'w')}${m('cam', 'Receber carne', 'receber')}${m('car', 'Pedidos e entregas', 'entregas')}${m('cx', 'Estoque', 'estoque')}${m('tmp', 'Freezer', 'freezer')}${m('pasta', 'Documentos', 'docs')}${m('tag', 'Preços', 'precos')}</nav>${a.join('')}${(E.outros || []).map(n => `<button class="link" data-a="verComo" data-v="${esc(n)}">${ic('go', 20)}Testar o app como o ${esc(n)} vê</button>`).join('')}</main>`;
     },
     estoque() {
       const q = B.sem(R.q), f = c => !q || B.sem([c.prod, c.lote, c.num].join(' ')).includes(q), l = livres().filter(f), res = E.caixas.filter(c => ['Pedido', 'Reservado'].includes(c.sit)).filter(f).sort(porVal);
@@ -152,42 +163,45 @@
       return head(id ? 'Conferir cliente novo' : 'Cliente novo', id ? '' : 'orcamento') + `<main class="m">${R.lendo ? esp(R.lendo) : id ? `<p class="k">${esc(reg.quem)} pediu em ${br(reg.em)}, ${esc(reg.em.slice(11))}. Confira e toque no botão para cadastrar.</p>` : `${bt('s', 'Foto ou print com os dados', 'fotoCliente', '', 'cam')}
         <label class="sec" for="texto">Ou cole aqui tudo o que o cliente mandou</label><textarea class="in" id="texto" data-r="texto" rows="4" placeholder="Nome, CNPJ ou CPF, telefone, endereço, em qualquer ordem">${esc(R.texto || '')}</textarea>${bt('s', 'Preencher com o texto', 'lerTexto', '', 'ed')}`}
         ${R.lido ? al('tv', 'ok', 'Preenchi o que encontrei. Confira antes de seguir.') : ''}${(R.avisos || []).map(t => al('ta', 'al', t)).join('')}${R.ja && !id ? bt('p', 'Fazer orçamento para ele', 'usarCliente', R.ja, 'orc') : ''}
-        <h2 class="sec" id="ficha" style="scroll-margin-top:110px">Dados do cliente</h2>${ln([['doc', 'CNPJ/CPF'], ['nome', 'Nome'], ['fantasia', 'Fantasia'], ['contato', 'Contato'], ['fone', 'Telefone', 'tel'], ['email', 'E-mail', 'email']])}<button class="link" data-a="buscarCnpj">${ic('bus', 20)}Completar pelo CNPJ</button>
+        <h2 class="sec" id="ficha" style="scroll-margin-top:110px">Dados do cliente</h2>${ln([['doc', 'CNPJ/CPF'], ['nome', 'Nome'], ['fantasia', 'Fantasia'], ['contato', 'Contato'], ['fone', 'Telefone', 'tel'], ['email', 'E-mail', 'email'], ['ie', 'Insc. estadual', 'numeric']])}<p class="k">Se a empresa tem inscrição estadual, preencha. Sem ela a Sefaz recusa a nota.</p><button class="link" data-a="buscarCnpj">${ic('bus', 20)}Completar pelo CNPJ</button>
         ${sec('Endereço da nota fiscal')}${ln(fim(''))}
         ${f.outra ? sec('Endereço da entrega') + ln(fim('e_').concat([['e_ref', 'Procurar'], ['e_fone', 'Telefone', 'tel']])) + `<button class="link" data-a="mesmaEntrega">${ic('x', 20)}Entregar no mesmo endereço</button>` : `<button class="link" data-a="outraEntrega">${ic('map', 20)}Entregar em outro endereço</button>`}</main>
         <footer class="ft col">${bt(dono ? 'g' : 'p', dono ? (E.teste ? 'OK, cadastrar (teste)' : 'OK, cadastrar no e-Gestor') : 'Mandar para o Rodrigo', 'pedirCadastro', id || '', dono ? 'ok' : 'go', R.lendo)}${id && reg.sit !== 'Enviando' ? bt('s', 'Recusar', 'recusarCadastro', id) : ''}</footer>`;
     },
     pedido(id) {
       const velho = E.pedidos.find(p => p.id === id); if (id && !velho) return trocar('');
-      if (velho && !['Devolvido', 'Orçado'].includes(velho.sit)) return trocar('pronto/' + id); if (velho && !R.sel) { R.cli = velho.codCli; R.sel = velho.caixas.map(c => c.id); R.pag = velho.pag; R.venc = velho.venc; R.frete = velho.frete ? String(velho.frete).replace('.', ',') : ''; } R.pag = R.pag || 'Boleto'; if (!R.cli) return trocar('orcamento'); R.sel = R.sel || [];
+      if (velho && !['Devolvido', 'Orçado', 'Preço'].includes(velho.sit)) return trocar('pronto/' + id); if (velho && !R.sel) { R.cli = velho.codCli; R.sel = velho.caixas.map(c => c.id); R.pag = velho.pag; R.venc = velho.venc; R.frete = velho.frete ? String(velho.frete).replace('.', ',') : ''; Object.keys(velho.precos || {}).forEach(k => { const t = (E.produtos.find(x => x.cod === k) || {}).preco; if (Math.abs(t - velho.precos[k]) > 0.004) (R.pr = R.pr || {})[k] = velho.precos[k].toFixed(2).replace('.', ','); }); } R.pag = R.pag || 'Boleto'; if (!R.cli) return trocar('orcamento'); R.sel = R.sel || [];
       const cli = E.clientes.find(c => c.cod === R.cli) || { nome: velho && velho.cliente, apelido: '' }, disp = livres().concat(velho ? velho.caixas : []).sort(porVal); R.sel = R.sel.filter(i => disp.some(c => c.id === i));
-      const sel = R.sel.map(i => disp.find(c => c.id === i)), cx = disp.filter(c => c.codProd === R.prod), it = itensPed(sel), total = B.r2(it.reduce((s, i) => s + i.total, 0) + (B.num(R.frete) || 0));
+      const sel = R.sel.map(i => disp.find(c => c.id === i)), cx = disp.filter(c => c.codProd === R.prod), it = itensPed(sel, meusPrecos()), total = B.r2(it.reduce((s, i) => s + i.total, 0) + (B.num(R.frete) || 0));
       return head(nomeCli(cli), velho ? '' : 'orcamento') + `<main class="m">${velho && velho.motivo ? al('ta', 'al', 'Devolvido: ' + velho.motivo) : ''}
         ${R.ap !== undefined ? `<label class="sec" for="ap">Apelido para achar rápido</label><input class="in" id="ap" data-r="ap" value="${esc(R.ap)}">${bt('s', 'Salvar apelido', 'salvarApelido')}` : `<button class="link" data-a="apelido">${ic('ed', 20)}${cli.apelido ? 'Mudar apelido' : 'Dar um apelido'}</button>`}
-        ${sel.length ? sec('Itens do pedido') + sel.map(c => item(c.prod, 'Vence ' + br(c.val) + ', ' + rs((E.produtos.find(p => p.cod === c.codProd) || {}).preco) + ' o kg', peso(c.kg) + `<span style="color:var(--k)">${ic('x', 20)}</span>`, 'marcar', c.id)).join('') : ''}
+        ${sel.length ? sec('Itens do pedido') + sel.map(c => item(c.prod, 'Vence ' + br(c.val) + ', ' + rs((it.find(i => i.cod === c.codProd) || {}).preco) + ' o kg', peso(c.kg) + `<span style="color:var(--k)">${ic('x', 20)}</span>`, 'marcar', c.id)).join('') : ''}
         <label class="sec" for="prod">${sel.length ? 'Mais um corte' : 'Qual corte?'}</label><span class="sel"><select class="in" id="prod" data-a="prod"><option value="">Escolher corte</option>${E.produtos.map(p => { const n = disp.filter(c => c.codProd === p.cod).length; return `<option value="${p.cod}" ${n ? '' : 'disabled'} ${p.cod === R.prod ? 'selected' : ''}>${esc(p.nome)} (${n ? B.pl(n, 'caixa', 'caixas') : 'sem estoque'})</option>`; }).join('')}</select></span>
         ${cx.length ? sec('Quais caixas?') + cx.map((c, i) => item(kg(c.kg), 'Vence ' + br(c.val), i === 0 && cx.length > 1 ? tag('tv', 'Sai primeiro') : '', 'marcar', c.id, ck(R.sel.includes(c.id)))).join('') : ''}
-        ${!disp.length ? al('ta', 'cx', 'Nenhuma caixa livre no app. ' + (E.teste ? 'Crie um estoque de mentira para testar.' : 'Fotografe as caixas em Receber carne.')) + (E.teste ? bt('s', 'Criar estoque de teste', 'estoqueTeste', '', 'cx') : '') : ''}<div class="r" style="margin-top:8px"><span class="x">Total: ${B.pl(sel.length, 'caixa', 'caixas')}</span><b class="n big">${kg(soma(sel))}</b></div>${sel.length ? `<div class="c linhas"><label class="r"><span>Pagamento</span><select data-r="pag">${['Boleto', 'Pix', 'Dinheiro'].map(x => `<option ${x === R.pag ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="r"><span>Vencimento</span><input type="date" data-r="venc" min="${B.hoje()}" value="${esc(R.venc)}"></label><label class="r"><span>Frete (R$)</span><input inputmode="decimal" data-r="frete" data-vivo="1" id="frete" placeholder="Sem frete" value="${esc(R.frete)}"></label></div><div class="r"><span class="x">Valor</span><b class="n big" id="total">${rs(total)}</b></div>` : ''}</main>
-        <footer class="ft ${velho ? 'col' : ''}">${bt('p', velho && velho.orc ? 'Refazer o orçamento' : 'Criar orçamento', 'enviarPedido', id || '', 'go', !sel.length)}${velho ? bt('s', velho.orc ? 'Cliente desistiu' : 'Cancelar', 'cancelar', id) : ''}</footer>`;
+        ${!disp.length ? al('ta', 'cx', 'Nenhuma caixa livre no app. ' + (E.teste ? 'Crie um estoque de mentira para testar.' : 'Fotografe as caixas em Receber carne.')) + (E.teste ? bt('s', 'Criar estoque de teste', 'estoqueTeste', '', 'cx') : '') : ''}<div class="r" style="margin-top:8px"><span class="x">Total: ${B.pl(sel.length, 'caixa', 'caixas')}</span><b class="n big">${kg(soma(sel))}</b></div>${sel.length ? sec('Preço por kg') + it.map(i => `<div class="c"><label class="r"><span class="x"><b>${esc(i.nome)}</b><br><span class="k">Tabela ${rs(i.tabela)}</span></span><input class="in preco" id="pr${i.cod}" data-pr="${i.cod}" inputmode="decimal" autocomplete="off" aria-label="Preço por kg de ${esc(i.nome)}" value="${esc((R.pr || {})[i.cod] === undefined ? i.tabela.toFixed(2).replace('.', ',') : R.pr[i.cod])}"></label>${i.preco < i.min - 0.004 ? `<div class="k aviso-preco">${gestao() ? 'Abaixo do limite de ' + rs(i.min) + '.' : 'Abaixo do limite. O Rodrigo precisa liberar.'}</div>` : ''}</div>`).join('') + `<div class="c linhas"><label class="r"><span>Pagamento</span><select data-r="pag">${['Boleto', 'Pix', 'Dinheiro'].map(x => `<option ${x === R.pag ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="r"><span>Vencimento</span><input type="date" data-r="venc" min="${B.hoje()}" value="${esc(R.venc)}"></label><label class="r"><span>Frete (R$)</span><input inputmode="decimal" data-r="frete" data-vivo="1" id="frete" placeholder="Sem frete" value="${esc(R.frete)}"></label></div><div class="r"><span class="x">Valor</span><b class="n big" id="total">${rs(total)}</b></div>` : ''}</main>
+        <footer class="ft ${velho ? 'col' : ''}">${bt('p', !gestao() && it.some(i => i.preco < i.min - 0.004) ? 'Pedir o OK do Rodrigo' : velho && velho.orc ? 'Refazer o orçamento' : 'Criar orçamento', 'enviarPedido', id || '', 'go', !sel.length)}${velho ? bt('s', velho.orc ? 'Cliente desistiu' : 'Cancelar', 'cancelar', id) : ''}</footer>`;
     },
     aprovar(id) {
       const p = E.pedidos.find(x => x.id === id); if (!p || !gestao()) return trocar(''); if (!['Aguardando', 'Aprovando'].includes(p.sit)) return trocar('pronto/' + id); const meio = p.sit === 'Aprovando';
       return head('Aprovar pedido') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">Orçamento ${esc(p.orc)}, montado por ${esc(p.quem)} em ${br(p.em)}, ${esc(p.em.slice(11))}</div></div>
         ${meio ? al('ta', 'al', 'A resposta do e-Gestor não chegou. Toque em Concluir para terminar.') : al('tv', 'ok', 'O cliente fechou este orçamento.')}${itensOrc(p)}
-        ${al('tc', 'orc', E.teste ? 'Modo teste: ao aprovar, nada vai para o e-Gestor.' : 'Ao aprovar, o orçamento vira venda no e-Gestor e o pedido vai para a separação.')}${R.dev ? `<label class="sec" for="mot">Por que está devolvendo?</label><textarea class="in" id="mot" data-r="motivo">${esc(R.motivo)}</textarea>` : ''}</main>
+        ${al('tc', 'orc', E.teste ? 'Modo teste: ao aprovar, nada vai para o e-Gestor.' : 'Ao aprovar, a venda e a conta a receber entram no e-Gestor e o pedido vai para a separação.')}${R.dev ? `<label class="sec" for="mot">Por que está devolvendo?</label><textarea class="in" id="mot" data-r="motivo">${esc(R.motivo)}</textarea>` : ''}</main>
         <footer class="ft">${meio ? '' : bt('s', 'Devolver', 'devolver', id)}${R.dev ? '' : bt('g', meio ? 'Concluir' : 'Aprovar', 'aprovar', id, 'ok')}</footer>`;
     },
     pronto(id) {
       const p = E.pedidos.find(x => x.id === id), dono = gestao(); if (!p) return trocar(''); if (dono && ['Aguardando', 'Aprovando'].includes(p.sit)) return trocar('aprovar/' + id); if (p.sit === 'Devolvido') return trocar('pedido/' + id);
       if (p.sit === 'Enviando') return head(p.cliente) + `<main class="m">${al('tr', 'al', 'A resposta do e-Gestor não chegou. Ao tocar em Concluir, o app procura o orçamento antes de criar outro.')}</main><footer class="ft">${bt('g', 'Concluir', 'concluirOrc', id, 'ok')}</footer>`;
+      if (p.sit === 'Preço') return head(dono ? 'Liberar preço' : 'Orçamento', 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">Montado por ${esc(p.quem)} em ${br(p.em)}, ${esc(p.em.slice(11))}</div></div>${al('ta', 'tag', dono ? 'O preço pedido está abaixo do limite.' : 'Esperando o Rodrigo liberar o preço. O orçamento só é criado depois.')}
+        ${itensPed(p.caixas, p.precos).map(i => `<div class="c ${i.preco < i.min - 0.004 ? 'foco' : ''}"><div class="r"><b class="x">${esc(i.nome)}</b><b class="n" style="font-size:19px">${rs(i.preco)}</b></div><div class="k">Tabela ${rs(i.tabela)}, ${kg(i.kg)}</div>${dono && i.custo ? `<div class="k">Custo ${rs(i.custo)}, ganho de ${((i.preco / i.custo - 1) * 100).toFixed(1).replace('.', ',')}%</div>` : ''}</div>`).join('')}<div class="r"><span class="x">Total${p.frete ? ' com frete de ' + rs(p.frete) : ''}</span><b class="big n">${rs(p.total)}</b></div><div class="k">${esc(p.pag)}, vencimento ${br(p.venc)}</div>
+        ${R.dev ? `<label class="sec" for="mot">Por que está devolvendo?</label><textarea class="in" id="mot" data-r="motivo">${esc(R.motivo)}</textarea>` : ''}${dono ? '' : `<div class="r"><button class="link x" data-a="ir" data-v="pedido/${id}">${ic('ed', 20)}Mudar</button><button class="link" data-a="cancelar" data-v="${id}">${ic('x', 20)}Desistir</button></div>`}</main>${dono ? `<footer class="ft">${bt('s', 'Devolver', 'devolver', id)}${R.dev ? '' : bt('g', 'Liberar', 'liberarPreco', id, 'ok')}</footer>` : ''}`;
       const orcado = p.sit === 'Orçado', fechado = ['Aprovado', 'Separado', 'Saiu', 'Entregue'].includes(p.sit), nota = !fechado ? '' : sec('Nota fiscal') + (p.nf ? al('tv', 'ok', 'Nota emitida. O pedido pode sair.') + bt('p', 'Mandar a nota para o cliente', 'mandarNota', id, 'orc') : dono ? `<p class="k">${E.teste ? 'Modo teste: o app cria uma nota de exemplo, sem valor, para você ver como fica.' : 'Emita a nota no e-Gestor, na venda ' + esc(p.orc) + '. Depois toque aqui e o app traz o PDF dela. O pedido só sai com a nota.'}</p>` + bt('p', E.teste ? 'Criar nota de exemplo' : 'Buscar a nota no e-Gestor', 'buscarNota', id, 'orc') + (R.semNota ? `<button class="link" data-a="nf" data-v="${id}">${ic('ok', 20)}Já emiti, liberar sem o PDF</button>` : '') : al('tc', 'orc', 'O Rodrigo emite a nota. O pedido só sai depois dela.'));
-      return head((fechado ? 'Pedido ' : 'Orçamento ') + p.orc, 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : orcado ? al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor. As caixas estão guardadas para ele.') : fechado ? al('tv', 'ok', E.teste ? 'Pedido aprovado. No teste a venda é de mentira: nada mudou no e-Gestor.' : 'Pedido aprovado. No e-Gestor o orçamento virou venda.') : al('ta', 'orc', 'Esperando o Rodrigo aprovar o pedido.')}
+      return head((fechado ? 'Pedido ' : 'Orçamento ') + p.orc, 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : orcado ? al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor. As caixas estão guardadas para ele.') : fechado ? al('tv', 'ok', E.teste ? 'Pedido aprovado. No teste a venda é de mentira: nada mudou no e-Gestor.' : 'Pedido aprovado. A venda ' + p.orc + ' está no e-Gestor, com a conta a receber.') : al('ta', 'orc', 'Esperando o Rodrigo aprovar o pedido.')}
         ${itensOrc(p)}${bt(orcado ? 'p' : 's', fechado ? 'Mandar o pedido (PDF)' : 'Mandar o orçamento (PDF)', 'pdf', id, 'orc')}${orcado ? `<div class="r"><button class="link x" data-a="ir" data-v="pedido/${id}">${ic('ed', 20)}Mudar</button><button class="link" data-a="cancelar" data-v="${id}">${ic('x', 20)}Cliente desistiu</button></div>` : ''}${nota}</main>${orcado ? `<footer class="ft">${bt('g', 'Cliente fechou: virar pedido', 'virarPedido', id, 'ok')}</footer>` : ''}`;
     },
     entregas() {
       const P = E.pedidos.slice().reverse(), g = s => P.filter(p => s.includes(p.sit)), info = p => B.pl(p.caixas.length, 'caixa', 'caixas') + ', ' + kg(p.kg), dono = gestao();
       const bloco = (t, l, f) => l.length ? sec(t) + l.map(f).join('') : '', orc = p => `<button class="link" data-a="ir" data-v="pronto/${p.id}">${ic('orc', 22)}${dono && !p.nf ? 'Falta emitir a nota' : 'Ver o pedido ' + esc(p.orc)}</button>`;
-      return head('Pedidos e entregas') + `<main class="m">${bloco('Orçamentos esperando o cliente', g(['Orçado', 'Enviando']), p => item(p.cliente, info(p) + ', ' + rs(p.total), ic('go', 22), 'ir', 'pronto/' + p.id))}${bloco('Esperando o Rodrigo', g(['Aguardando', 'Aprovando']), p => item(p.cliente, info(p) + ', ' + rs(p.total), tag('ta', 'Aprovar'), 'ir', 'pronto/' + p.id))}
+      return head('Pedidos e entregas') + `<main class="m">${bloco('Orçamentos esperando o cliente', g(['Orçado', 'Enviando']), p => item(p.cliente, info(p) + ', ' + rs(p.total), ic('go', 22), 'ir', 'pronto/' + p.id))}${bloco('Preço para liberar', g(['Preço']), p => item(p.cliente, info(p) + ', ' + rs(p.total), tag('ta', 'Liberar'), 'ir', 'pronto/' + p.id))}${bloco('Esperando o Rodrigo', g(['Aguardando', 'Aprovando']), p => item(p.cliente, info(p) + ', ' + rs(p.total), tag('ta', 'Aprovar'), 'ir', 'pronto/' + p.id))}
         ${bloco('Para separar', g(['Aprovado']), p => `<div class="c foco"><button class="r" style="border:0;background:none;width:100%;text-align:left;padding:0" data-a="ir" data-v="separar/${p.id}"><span class="x"><b>${esc(p.cliente)}</b><br><span class="k">${info(p)}</span></span>${tag('tr', 'Separar')}</button>${orc(p)}</div>`)}
         ${bloco('Pronto para entregar', g(['Separado']), p => `<div class="c"><div class="r"><div class="x"><b>${esc(p.cliente)}</b><br><span class="k">${info(p)}</span></div>${p.nf ? tag('tv', 'Separado') : tag('ta', 'Falta a nota')}</div>${p.nf ? '' : '<div class="k" style="margin-top:8px">Só pode sair depois da nota fiscal.</div>'}${orc(p)}${p.end ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(p.end)}">${ic('map', 22)}Abrir o endereço no mapa</a>` : ''}${p.nf ? bt('p', 'Entregar', 'ir', 'entregar/' + p.id, 'car') : ''}</div>`)}
         ${bloco('Saiu para entrega', g(['Saiu']), p => item(p.cliente, info(p) + ', com ' + p.entregador, tag('ta', 'Falta o canhoto'), 'ir', 'entregar/' + p.id))}
@@ -210,6 +224,48 @@
         ${R.foto ? sec('Foto do comprovante') + `<img class="foto" src="${R.foto}" alt="Comprovante">` : `<div class="r"><span class="x">${sec('Assinatura na tela')}</span><button class="link" data-a="limparSig">Limpar</button></div><canvas class="sig" id="sig" aria-label="Espaço para assinar com o dedo"></canvas><div class="k" style="text-align:center">ou</div>`}
         ${bt('s', R.foto ? 'Tirar outra foto' : 'Foto do comprovante', 'fotoComp', '', 'cam')}${tmp}${al('tc', 'ok', 'Sem internet? O app guarda e envia quando o sinal voltar.')}</main><footer class="ft">${bt('g', 'Confirmar entrega', 'confirmarEntrega', id, 'ok')}</footer>`;
     },
+    precos() {
+      const q = B.sem(R.q), dono = gestao(), l = tabela().filter(p => !q || B.sem(p.nome).includes(q)); R.m = R.m || []; const n = R.m.length;
+      return head('Preços') + `<main class="m">${dono ? novos.map(x => al('tr', 'tag', `Nota ${x.nota}: preços para você conferir.`, 'ir', 'conferir/' + x.chave)).join('') : ''}<div class="busca">${ic('bus')}<input class="in" data-r="q" data-vivo="1" id="q" autocomplete="off" placeholder="Buscar corte" value="${esc(R.q)}" aria-label="Buscar corte"></div>
+        <p class="k">Preço por kg em ${br(E.hoje)}. Marque as carnes que o cliente pediu.</p>
+        <div class="c linhas lp">${l.map(p => `<button class="r" data-a="marcarPreco" data-v="${p.cod}" aria-pressed="${R.m.includes(p.cod)}">${ck(R.m.includes(p.cod))}<span class="x">${esc(p.nome)}</span><b class="n">${rs(p.preco)}</b></button>`).join('') || '<p class="k">Nada encontrado.</p>'}</div>
+        ${n && q ? `<p class="k">Marcadas: ${esc(tabela().filter(p => R.m.includes(p.cod)).map(p => p.nome).join(', '))}.</p>` : ''}
+        ${dono ? sec('Só você vê') + `<p class="k">Quando chega uma nota de fornecedor, o app calcula o preço novo e espera o seu OK.</p><div class="c linhas"><label class="r"><span style="width:auto;flex:1">Margem sobre o custo (%)</span><input data-r="margem" inputmode="decimal" style="flex:none;width:92px" value="${esc(R.margem === undefined ? String(E.ajustes.margem).replace('.', ',') : R.margem)}"></label><label class="r"><span style="width:auto;flex:1">Menor ganho que o Nicolas pode dar sem o seu OK (%)</span><input data-r="limite" inputmode="decimal" style="flex:none;width:92px" value="${esc(R.limite === undefined ? String(E.ajustes.limite).replace('.', ',') : R.limite)}"></label></div>${bt('s', 'Salvar', 'salvarAjustes')}${E.teste ? `<button class="link" data-a="notaTeste">${ic('orc', 20)}Simular a chegada de uma nota</button>` : ''}` : ''}</main>
+        <footer class="ft col">${n ? bt('g', 'Copiar ' + B.pl(n, 'carne marcada', 'carnes marcadas'), 'copiarPrecos', '1', 'cop') + bt('s', 'Desmarcar', 'desmarcar') : bt('p', 'Mandar a tabela em PDF', 'tabelaPdf', '', 'env') + bt('s', 'Copiar a lista inteira', 'copiarPrecos', '', 'cop')}</footer>`;
+    },
+    conferir(ch) {
+      const n = novos.find(x => x.chave === ch); if (!gestao() || !n) return trocar('precos'); const its = n.itens.filter(i => !i.feito), muda = i => Math.abs(i.novo - i.preco) > 0.004;
+      if (!R.it) { R.it = {}; its.forEach(i => { R.it[i.cod] = { on: muda(i) && !i.fica, preco: (i.fica ? i.preco : i.novo).toFixed(2).replace('.', ',') }; }); }
+      const on = its.filter(i => R.it[i.cod].on).length;
+      return head('Conferir preços', 'precos') + `<main class="m"><div><b>${esc(n.forn)}</b><div class="k">Nota ${esc(n.nota)}, de ${br(n.data)}. Margem de ${String(E.ajustes.margem).replace('.', ',')}% sobre o custo.</div></div>
+        ${its.map(i => { const r = R.it[i.cod], v = B.num(r.preco); return `<div class="c"><button class="r limpo" data-a="marcarNovo" data-v="${i.cod}" aria-pressed="${r.on}">${ck(r.on)}<span class="x"><b>${esc(i.nome)}</b><br><span class="k">Custo ${i.antes ? rs(i.antes).slice(3) + ' → ' : ''}${rs(i.custo).slice(3)}</span></span><span style="text-align:right">${Math.abs(v - i.preco) > 0.004 ? `<s class="k n">${rs(i.preco)}</s><br>` : ''}<b class="n" style="font-size:19px;color:${v > i.preco ? 'var(--v)' : v < i.preco ? 'var(--g)' : 'inherit'}">${rs(v)}</b></span></button>${R.mao ? `<label class="r" style="margin-top:10px"><span class="x k">Preço por kg</span><input class="in preco" id="nv${i.cod}" data-novo="${i.cod}" inputmode="decimal" value="${esc(r.preco)}"></label>` : ''}${!r.on ? `<div class="k" style="margin-top:8px">${i.fica ? `Você decidiu manter. Pela margem seria ${rs(i.novo)}.` : muda(i) ? `Continua em ${rs(i.preco)}.` : 'O preço já está certo.'}</div>` : ''}</div>`; }).join('')}
+        ${n.soltos.length ? al('ta', 'al', 'Não achei no cadastro: ' + n.soltos.join(', ') + '. Cadastre no e-Gestor.') : ''}<button class="link" data-a="precoMao">${ic('ed', 20)}${R.mao ? 'Pronto' : 'Mudar um preço à mão'}</button>
+        ${al('tc', 'orc', E.teste ? 'Modo teste: o preço muda só aqui no app, não no e-Gestor.' : 'O preço muda no e-Gestor e vale para os próximos orçamentos. Os já feitos não mudam.')}</main>
+        <footer class="ft">${bt('s', 'Agora não', 'ir', 'precos')}${bt('g', on ? 'Atualizar ' + on : 'Manter todos', 'precosOk', ch, 'ok')}</footer>`;
+    },
+    docs() {
+      if (!R.leu) { R.leu = 1; lerDocs(); } const q = B.sem(R.q), f = R.filtro || '', nomeMes = d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+      const todos = (docs ? docs.docs : []).filter(d => (!f || (f === 'orc' ? !d.venda : f === 'nota' ? d.notas.length : d.boletos.length)) && (!q || B.sem([d.cliente, d.cod, br(d.data), d.notas.map(n => 'nota ' + n.num).join(' ')].join(' ')).includes(q))), l = todos.slice(0, R.max || 40); let mes = '';
+      const forn = (docs && docs.forn || []).filter(n => !q || B.sem([n.forn, n.nota, br(n.data)].join(' ')).includes(q));
+      return head('Documentos') + `<main class="m"><div class="busca">${ic('bus')}<input class="in" data-r="q" data-vivo="1" id="q" autocomplete="off" placeholder="Cliente, número ou data" value="${esc(R.q)}" aria-label="Cliente, número ou data"></div>
+        <div class="fil">${[['', 'Tudo'], ['orc', 'Orçamentos'], ['nota', 'Notas'], ['bol', 'Boletos']].concat(gestao() ? [['forn', 'Fornecedores']] : []).map(x => `<button data-a="filtro" data-v="${x[0]}" class="${f === x[0] ? 'on' : ''}" aria-pressed="${f === x[0]}">${x[1]}</button>`).join('')}</div>${R.erro ? al('ta', 'al', R.erro) : ''}
+        ${!docs ? (R.erro ? bt('s', 'Tentar de novo', 'relerDocs') : esp('Buscando no e-Gestor')) : f === 'forn' ? forn.map(n => item(n.forn, 'Nota ' + n.nota + ', ' + br(n.data), `<b class="n">${rs(n.total)}</b>`, 'ir', 'forn/' + n.chave)).join('') || '<p class="k">Nenhuma nota de fornecedor.</p>'
+          : l.map(d => { const m = nomeMes(d.data), t = m !== mes ? sec(m[0].toUpperCase() + m.slice(1)) : ''; mes = m; return t + `<button class="c" data-a="ir" data-v="doc/${esc(d.cod)}"><span class="r"><span class="x"><b>${esc(d.cliente)}</b><br><span class="k">${d.venda ? 'Venda' : 'Orçamento'} ${esc(d.cod)}, ${br(d.data).slice(0, 5)}</span></span><b class="n">${rs(d.total)}</b></span><span class="tgs">${tag('tc', d.venda ? 'Pedido' : 'Orçamento')}${d.notas.map(n => tag('tc', n.teste ? 'Nota de teste' : 'Nota ' + n.num)).join('')}${d.boletos.map(b => tag(b.pago ? 'tv' : 'tc', b.pago ? 'Boleto pago' : 'Boleto')).join('')}${d.comp ? tag('tc', 'Comprovante') : ''}</span></button>`; }).join('') || '<p class="k">Nada encontrado.</p>'}
+        ${f !== 'forn' && todos.length > l.length ? bt('s', 'Mostrar mais', 'maisDocs') : ''}</main>`;
+    },
+    doc(cod) {
+      const d = docs && docs.docs.find(x => x.cod === cod); if (!d) return trocar('docs');
+      const ln = (t, k, a, extra) => `<div class="c r"><button class="r x limpo" data-a="abrirDoc" data-v="${a}"><span style="color:var(--v)">${ic('orc')}</span><span class="x"><b>${esc(t)}</b><br><span class="k">${esc(k)}</span></span>${extra || ''}</button><button class="volta" data-a="mandarDoc" data-v="${a}" aria-label="Mandar ${esc(t)}" style="color:var(--v)">${ic('env')}</button></div>`;
+      const venc = b => b.pago ? tag('tv', 'Pago') : b.venc < B.hoje() ? tag('tr', 'Vencido') : tag('ta', 'A receber');
+      return head(d.cliente, 'docs') + `<main class="m"><div><span class="big n">${rs(d.total)}</span><div class="k">${d.venda ? 'Venda' : 'Orçamento'} ${esc(d.cod)}, de ${br(d.data)}</div></div>
+        ${ln(d.venda ? 'Pedido de venda ' + d.cod : 'Orçamento ' + d.cod, 'PDF no padrão da Carnelo', 'pdf')}${d.notas.map((n, i) => ln(n.teste ? 'Nota de teste' : 'Nota fiscal ' + n.num, n.teste ? 'Sem valor fiscal' : 'PDF da nota (DANFE)', 'nota:' + i)).join('')}${d.boletos.map((b, i) => ln('Boleto', 'Vence ' + br(b.venc), 'boleto:' + i, venc(b))).join('')}${d.comp ? ln('Comprovante de entrega', 'Assinatura ou foto do canhoto', 'comprovante') : ''}
+        ${d.venda && !d.notas.length ? al('tc', 'orc', 'Esta venda ainda não tem nota fiscal autorizada.') : ''}${/^TESTE/.test(d.cod) ? '' : al('tc', 'pasta', 'Uma cópia de cada PDF fica no Drive da Carnelo, na pasta do cliente.')}</main>${d.notas.length && d.boletos.length ? `<footer class="ft">${bt('p', 'Mandar nota e boleto', 'mandarTudo', '', 'env')}</footer>` : ''}`;
+    },
+    forn(ch) {
+      const n = docs && (docs.forn || []).find(x => x.chave === ch); if (!gestao() || !n) return trocar('docs');
+      if (!R.x && !R.erro) B.pedir('notaForn', { chave: ch }).then(((r) => x => { r.x = x; if (R === r) desenhar(); })(R)).catch(((r) => x => { r.erro = x.message; if (R === r) desenhar(); })(R));
+      return head('Nota ' + n.nota, 'docs') + `<main class="m"><div><b>${esc(n.forn)}</b><div class="k">${br(n.data)}, total ${rs(n.total)}</div></div>${R.erro ? al('ta', 'al', R.erro) : !R.x ? esp('Abrindo') : R.x.nota.itens.map(i => item(i.nome, kg(i.kg) + ' x ' + rs(i.custo), `<b class="n">${rs(i.kg * i.custo)}</b>`)).join('')}</main>${R.x ? `<footer class="ft">${bt('p', 'Mandar o XML', 'mandarXml', n.nota, 'env')}</footer>` : ''}`;
+    },
     fila() {
       const N = { recebimento: 'Nota de fornecedor', caixa: 'Caixa', caixaApagar: 'Caixa retirada', fecharRecebimento: 'Fechamento do recebimento', freezer: 'Freezer', separar: 'Separação', entregar: 'Entrega', apelido: 'Apelido' }, l = Fila.itens.filter(Fila.preso); if (!l.length) return trocar('');
       return head('Registros não aceitos') + `<main class="m">${l.map(r => `<div class="c"><b>${N[r.acao] || r.acao}</b><p class="k">${esc(r.erro)}</p><div class="r" style="margin-top:10px">${bt('s', 'Tentar de novo', 'filaDeNovo', r.n)}${bt('s', R.certeza === r.n ? 'Apagar mesmo' : 'Apagar', 'filaApagar', r.n)}</div></div>`).join('')}</main>`;
@@ -227,14 +283,44 @@
     const resto = `${c.num ? `<div class="k">Caixa nº ${esc(c.num)}</div>` : ''}${nota}${duv.length ? al('ta', 'al', 'Compare com a etiqueta o que está marcado antes de dar OK.') : ''}`;
     return varias ? `<section class="c foco" id="cx${i}">${img}<div class="linhas" style="padding:0">${linhas}</div>${resto}<button class="link" data-a="tirarFicha" data-v="${i}">${ic('x', 20)}Tirar esta caixa</button></section>` : `<div id="cx0">${img}</div><div class="c linhas">${linhas}</div>${resto}`;
   }
-  const CAD = () => E.cadastros || [];
+  const CAD = () => E.cadastros || [], meusPrecos = () => { const o = {}; Object.keys(R.pr || {}).forEach(k => { const v = B.num(R.pr[k]), t = (E.produtos.find(p => p.cod === k) || {}).preco; if (v > 0 && Math.abs(v - t) > 0.004) o[k] = B.r2(v); }); return o; };
   // Itens e total de um orçamento já criado. O total é o do e-Gestor; se o preço do cadastro mudou depois, avisa.
   function itensOrc(p) {
-    const it = itensPed(p.caixas), certo = Math.abs(B.r2(it.reduce((s, i) => s + i.total, 0) + p.frete) - p.total) < 0.005;
-    return it.map(i => `<div class="c"><div class="r"><b class="x">${esc(i.nome)}</b>${certo ? `<b class="n">${rs(i.total)}</b>` : peso(i.kg)}</div>${certo ? `<div class="k n">${kg(i.kg)} x ${rs(i.preco)}</div>` : ''}<div class="k">Vence ${br(i.val)}</div></div>`).join('') + `<div class="r"><span class="x">Total${p.frete ? ' com frete de ' + rs(p.frete) : ''}</span><b class="big n">${rs(p.total)}</b></div><div class="k">${esc(p.pag)}, vencimento ${br(p.venc)}</div>${certo ? '' : al('ta', 'al', 'O preço do cadastro mudou depois. Vale o total do orçamento.')}`;
+    const it = itensPed(p.caixas, p.precos), certo = Math.abs(B.r2(it.reduce((s, i) => s + i.total, 0) + p.frete) - p.total) < 0.005;
+    return it.map(i => `<div class="c"><div class="r"><b class="x">${esc(i.nome)}</b>${certo ? `<b class="n">${rs(i.total)}</b>` : peso(i.kg)}</div>${certo ? `<div class="k n">${kg(i.kg)} x ${rs(i.preco)}${i.tabela && Math.abs(i.tabela - i.preco) > 0.004 ? ' (tabela ' + rs(i.tabela) + ')' : ''}</div>` : ''}<div class="k">Vence ${br(i.val)}</div></div>`).join('') + `<div class="r"><span class="x">Total${p.frete ? ' com frete de ' + rs(p.frete) : ''}</span><b class="big n">${rs(p.total)}</b></div><div class="k">${esc(p.pag)}, vencimento ${br(p.venc)}</div>${certo ? '' : al('ta', 'al', 'O preço do cadastro mudou depois. Vale o total do orçamento.')}`;
   }
   const JA = 'Esta nota já foi lançada antes do app. Para cadastrar as caixas dela, use "Caixas que já estão no freezer".';
   const prodDoItem = i => E.produtos.find(p => (i.cod && p.cod === i.cod) || (i.etq && p.etq === i.etq) || (i.ean && p.ean && p.ean.slice(0, 12) === i.ean.slice(0, 12)));
+
+  // ---------------------------------------------------------------- documentos e preços
+  const tabela = () => E.produtos.filter(p => p.preco > 0).sort((a, b) => b.preco - a.preco || a.nome.localeCompare(b.nome));
+  const textoPrecos = l => `*Carnelo Distribuidora de Carnes*\nPreços de ${br(E.hoje)}, por kg\n\n${l.map(p => p.nome + ': *' + rs(p.preco) + '*').join('\n')}\n\nPreços podem mudar sem aviso.`;
+  let docs = B.guarda('docs'), guardando = false;
+  async function lerDocs() {
+    const aqui = R; try { docs = await B.pedir('docs', {}, undefined, 120000); B.guarda('docs', docs); aqui.erro = ''; } catch (e) { if (e.sessao) return sair(true); aqui.erro = e.message + (docs ? ' Mostrando a última lista.' : ''); }
+    if (/^#\/docs?(\/|$)/.test(location.hash) && !ocupado) desenhar(); if (!aqui.erro) guardarCopias();
+  }
+  const paraUrl = f => new Promise(ok => { const l = new FileReader(); l.onload = () => ok(l.result); l.readAsDataURL(f); });
+  // Com a lista aberta, vai guardando no Drive o que ainda não tem cópia, um de cada vez e sem atrapalhar.
+  async function guardarCopias() {
+    if (guardando) return; guardando = true; let n = 12;
+    try {
+      for (const d of docs.docs.filter(x => !/^TESTE/.test(x.cod))) {
+        for (const [tipo, l] of [['nota', d.notas], ['boleto', d.boletos]]) for (const x of l) if (!x.salvo && n-- > 0) { await B.pedir('doc', { tipo, cod: x.cod, venda: d.cod, soGuardar: true }, undefined, 90000); x.salvo = true; }
+        if (!d.salvo && n-- > 0) { await B.pedir('guardarPdf', { cod: d.cod, pdf: await paraUrl(await fazerPdf(d.cod)) }, B.novoId(), 90000); d.salvo = true; }
+      }
+    } catch (e) { console.warn(e.message); } finally { guardando = false; B.guarda('docs', docs); }
+  }
+  async function fazerPdf(cod, nota) { const d = await B.pedir('pdf', { venda: cod }); return new File([await Pdf.gerar({ ...d, nota })], `${nota ? 'Nota' : d.venda ? 'Pedido' : 'Orcamento'}-${d.orc}-Carnelo.pdf`, { type: 'application/pdf' }); }
+  // Arquivo de um documento: "pdf", "nota:0", "boleto:0" ou "comprovante".
+  async function arquivo(v) {
+    const d = docs.docs.find(x => x.cod === tela.split('/')[1]), [tipo, i] = v.split(':'), aqui = R; aqui.arqs = aqui.arqs || {}; if (aqui.arqs[v]) return aqui.arqs[v]; let f;
+    if (tipo === 'pdf') { f = await fazerPdf(d.cod); if (!d.salvo && !/^TESTE/.test(d.cod)) paraUrl(f).then(pdf => B.pedir('guardarPdf', { cod: d.cod, pdf }, B.novoId(), 90000)).then(() => { d.salvo = true; }).catch(e => console.warn(e.message)); }
+    else if (tipo === 'nota' && d.notas[i].teste) f = await fazerPdf(d.cod, true);
+    else { const x = tipo === 'nota' ? d.notas[i] : tipo === 'boleto' ? d.boletos[i] : { cod: d.cod }, b = await (await fetch((await B.pedir('doc', { tipo, cod: x.cod, venda: d.cod }, undefined, 90000)).arq)).blob(); f = new File([b], (tipo === 'nota' ? 'Nota-' + x.num : tipo === 'boleto' ? 'Boleto-venda-' + d.cod : 'Comprovante-venda-' + d.cod) + '-Carnelo.' + (b.type === 'application/pdf' ? 'pdf' : b.type === 'image/png' ? 'png' : 'jpg'), { type: b.type }); }
+    return aqui.arqs[v] = f;
+  }
+  const comErro = async fn => { try { await fn(); } catch (e) { if (e.sessao) sair(true); B.aviso(e.message, 8000); } };
 
   let tela = '';
   function desenhar() {
@@ -316,7 +402,8 @@
     marcar(v) { R.sel = R.sel.includes(v) ? R.sel.filter(x => x !== v) : R.sel.concat(v); desenhar(); },
     async enviarPedido(v, b) {
       if (!R.venc) return B.aviso('Falta a data do vencimento.'); const fr = (R.frete || '').trim() ? B.num(R.frete) : 0; if (isNaN(fr)) return B.aviso('Confira o frete.');
-      const cs = R.sel.map(i => E.caixas.find(c => c.id === i)), total = B.r2(itensPed(cs).reduce((s, i) => s + i.total, 0) + fr), dados = { cliente: R.cli, caixas: R.sel, pedido: v || undefined, pag: R.pag, venc: R.venc, frete: fr, total }, k = 'pedido:' + JSON.stringify(dados); T[k] = T[k] || B.novoId(); const id = v || T[k];
+      const meus = meusPrecos(), ruim = Object.keys(R.pr || {}).some(k => !(B.num(R.pr[k]) > 0)); if (ruim) return B.aviso('Confira o preço por kg.');
+      const cs = R.sel.map(i => E.caixas.find(c => c.id === i)), total = B.r2(itensPed(cs, meus).reduce((s, i) => s + i.total, 0) + fr), dados = { cliente: R.cli, caixas: R.sel, pedido: v || undefined, pag: R.pag, venc: R.venc, frete: fr, total, precos: Object.fromEntries(Object.entries(meus).filter(x => cs.some(c => c.codProd === x[0]))) }, k = 'pedido:' + JSON.stringify(dados); T[k] = T[k] || B.novoId(); const id = v || T[k];
       const r = await direto(b, 'pedido', dados, k); await atualizar(true); if (r) { R = { leva: { avisoOrc: r.aviso } }; return ir('pronto/' + id); } if (!v && E.pedidos.some(p => p.id === id)) ir('pronto/' + id); // parou no meio: a tela seguinte mostra o que falta
     },
     async concluirOrc(id, b) { const r = await direto(b, 'concluirOrcamento', { pedido: id }); await atualizar(true); if (r) R.avisoOrc = r.aviso; desenhar(); },
@@ -338,7 +425,7 @@
     async recusarCadastro(id, b) { if (!R.certeza) { R.certeza = 1; return B.aviso('Toque de novo para recusar este cadastro.'); } if (await direto(b, 'clienteRecusar', { cadastro: id })) { B.aviso('Cadastro recusado.'); ir(''); atualizar(true); } },
     async estoqueTeste(v, b) { const r = await direto(b, 'estoqueTeste', {}); if (r) { await atualizar(true); desenhar(); B.aviso(r.caixas ? r.caixas + ' caixas de teste no estoque.' : 'Estoque de teste pronto.'); } },
     async devolver(v, b) { if (!R.dev) { R.dev = 1; desenhar(); document.getElementById('mot').focus(); return; } if (!(R.motivo || '').trim()) return B.aviso('Escreva o motivo.'); if (await direto(b, 'devolver', { pedido: v, motivo: R.motivo })) { B.aviso('Devolvido para o Nicolas.'); ir(''); atualizar(true); } },
-    async aprovar(v, b) { const p = E.pedidos.find(x => x.id === v), r = await direto(b, 'aprovar', { pedido: v, total: p.total }, 'aprovar' + v); await atualizar(true); if (r) { B.aviso('Pedido aprovado. Já pode separar.'); trocar('pronto/' + v); } },
+    async aprovar(v, b) { const p = E.pedidos.find(x => x.id === v), r = await direto(b, 'aprovar', { pedido: v, total: p.total }, 'aprovar' + v); await atualizar(true); if (r) { B.aviso(r.aviso || 'Pedido aprovado. Já pode separar.', r.aviso ? 12000 : 5000); trocar('pronto/' + v); } },
     async pdf(v) {
       const venda = ['Aprovado', 'Separado', 'Saiu', 'Entregue'].includes(E.pedidos.find(x => x.id === v).sit);
       try {
@@ -353,9 +440,24 @@
       } catch (e) { if (e.sessao) sair(true); B.aviso(e.message, 8000); }
     },
     async buscarNota(v, b) { const r = await direto(b, 'buscarNota', { pedido: v }); await atualizar(true); if (!r) R.semNota = 1; else B.aviso(E.teste ? 'Nota de exemplo pronta.' : 'Nota ' + r.num + ' encontrada.'); desenhar(); },
+    async liberarPreco(v, b) { const r = await direto(b, 'liberarPreco', { pedido: v }); await atualizar(true); if (r) { B.aviso(r.aviso || 'Preço liberado. O orçamento foi criado.', r.aviso ? 9000 : 5000); } desenhar(); },
+    marcarPreco: v => { R.m = R.m.includes(v) ? R.m.filter(x => x !== v) : R.m.concat(v); desenhar(); }, desmarcar: () => { R.m = []; desenhar(); },
+    async copiarPrecos(v) { const l = tabela().filter(p => !v || R.m.includes(p.cod)); B.aviso(await copiar(textoPrecos(l)) ? 'Copiado. Agora é só colar na conversa do cliente.' : 'O celular não deixou copiar. Mande a tabela em PDF.'); },
+    tabelaPdf: () => comErro(async () => { if (!R.tab) { const { emp } = await B.pedir('empresa'); R.tab = new File([await Pdf.tabela({ data: br(E.hoje), itens: tabela(), emp })], `Tabela-Carnelo-${E.hoje.split('-').reverse().join('-')}.pdf`, { type: 'application/pdf' }); } await mandar(R.tab); }),
+    async salvarAjustes(v, b) { const m = R.margem === undefined ? E.ajustes.margem : B.num(R.margem), l = R.limite === undefined ? E.ajustes.limite : B.num(R.limite); if (isNaN(m) || isNaN(l)) return B.aviso('Confira os números.'); if (await direto(b, 'ajustes', { margem: m, limite: l })) { B.aviso('Salvo.'); await atualizar(true); delete R.margem; delete R.limite; await verNovos(true); desenhar(); } },
+    async notaTeste(v, b) { if (await direto(b, 'notaTeste', {})) { await verNovos(true); if (novos.length) ir('conferir/' + novos[novos.length - 1].chave); } },
+    marcarNovo: v => { const r = R.it[v]; r.on = !r.on; const i = novos.find(x => x.chave === tela.split('/')[1]).itens.find(x => x.cod === v); if (Math.abs(B.num(r.preco) - (r.on ? i.preco : i.novo)) < 0.005) r.preco = (r.on ? i.novo : i.preco).toFixed(2).replace('.', ','); desenhar(); }, precoMao: () => { R.mao = !R.mao; desenhar(); },
+    async precosOk(ch, b) {
+      const itens = Object.keys(R.it).filter(k => R.it[k].on).map(k => ({ cod: k, preco: B.num(R.it[k].preco) })); if (itens.some(i => !(i.preco > 0))) return B.aviso('Confira os preços.');
+      const r = await direto(b, 'precosOk', { chave: ch, itens }, 'precos' + ch); await atualizar(true); await verNovos(true); if (r) { B.aviso(r.aviso || (r.mudou ? B.pl(r.mudou, 'preço atualizado', 'preços atualizados') + '.' : 'Preços mantidos.'), r.aviso ? 9000 : 5000); trocar('precos'); }
+    },
+    filtro: v => { R.filtro = v; desenhar(); }, maisDocs: () => { R.max = (R.max || 40) + 40; desenhar(); }, relerDocs: () => { R.erro = ''; R.leu = 0; desenhar(); },
+    abrirDoc: v => comErro(async () => { const f = await arquivo(v), u = URL.createObjectURL(f); setTimeout(() => URL.revokeObjectURL(u), 3e5); if (!window.open(u, '_blank')) B.aviso('Arquivo pronto. Toque de novo para abrir.'); }),
+    mandarDoc: v => comErro(async () => mandar(await arquivo(v))), mandarTudo: () => comErro(async () => { const d = docs.docs.find(x => x.cod === tela.split('/')[1]), fs = []; for (const v of d.notas.map((n, i) => 'nota:' + i).concat(d.boletos.map((n, i) => 'boleto:' + i))) fs.push(await arquivo(v)); await mandar(fs); }),
+    mandarXml: v => comErro(() => mandar(new File([R.x.xml], `NF-${v}.xml`, { type: 'text/xml' }))),
     async verComo(v) {
       if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar.'); const antes = B.guarda('como'); B.guarda('como', v || null);
-      try { base = await B.pedir('estado'); Fila.enviados = []; eu = base.eu; B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
+      try { base = await B.pedir('estado'); Fila.enviados = []; eu = base.eu; docs = null; B.guarda('docs', null); novosEm = 0; novos = []; verNovos(); B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
     },
     async nf(v, b) { if (await direto(b, 'notaEmitida', { pedido: v })) { await atualizar(true); desenhar(); } },
     async fotoSeparar(id) {
@@ -378,11 +480,12 @@
   app.addEventListener('input', e => {
     const t = e.target, d = t.dataset;
     if (d.r) { R[d.r] = t.value; if (d.vivo) desenhar(); }
+    if (d.pr) { (R.pr = R.pr || {})[d.pr] = t.value; desenhar(); } if (d.novo) { R.it[d.novo].preco = t.value; R.it[d.novo].on = true; desenhar(); }
     if (d.f) { R.f[d.f] = t.value; if (/^(e_)?cep$/.test(d.f)) R.f[(d.f === 'cep' ? '' : 'e_') + 'ibge'] = ''; } if (d.n) R.n[d.n] = t.value; if (d.i) R.n.itens[d.i][d.c] = t.value;
     if (d.k) { const c = R.cs[d.b]; c[d.k] = d.k === 'kg' ? B.num(t.value) || 0 : t.value; delete c.duvida[d.k]; const s = t.closest('label').querySelector('.t'); if (s) s.remove(); if (d.k === 'codProd') c.aviso = ''; }
   });
   app.addEventListener('change', e => { if (e.target.dataset.a === 'prod') { R.prod = e.target.value; desenhar(); } });
-  addEventListener('hashchange', () => { desenhar(); if (['', '#/', '#/entregas', '#/estoque'].includes(location.hash)) atualizar(true); });
+  addEventListener('hashchange', () => { desenhar(); if (['', '#/', '#/entregas', '#/estoque', '#/precos'].includes(location.hash)) atualizar(true); });
   document.addEventListener('fila', () => { montar(); desenhar(); }); document.addEventListener('enviado', () => atualizar(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.querySelector('.cam')) { atualizar(true); Fila.enviar(); } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
