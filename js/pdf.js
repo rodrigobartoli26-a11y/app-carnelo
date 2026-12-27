@@ -31,7 +31,7 @@
     if (y > 860) { P.addPage(); y = 50; }
     if (d.frete) { t('Frete', 560, y + 28, { d: 1 }); t(B.rs(d.frete), C[3], y + 28, { d: 1 }); y += 30; }
     t('Total', 550, y + 42, { b: 1, t: 23, d: 1 }); t(B.rs(d.total), C[3], y + 42, { b: 1, t: 23, d: 1 }); y += 96;
-    t('Pagamento', E, y, { b: 1, t: 13, c: V }); t(d.pagamento, E, y + 23, { w: 380 }); t('Frete', 460, y, { b: 1, t: 13, c: V }); t(d.frete ? B.rs(d.frete) : 'Sem frete', 460, y + 23);
+    t('Pagamento', E, y, { b: 1, t: 13, c: V }); t(d.pagamento, E, y + 23, { w: 380 }); t('Frete', 460, y, { b: 1, t: 13, c: V }); t(d.frete ? B.rs(d.frete) : d.incluso ? 'Incluso no preço' : 'Sem frete', 460, y + 23);
     pe(d.emp);
     return P.output('blob');
   }
