@@ -26,7 +26,8 @@
       if (foi && Fila.itens.some(r => !preso(r))) Fila.enviar(); // chegou mais coisa enquanto enviava
     },
     barra() {
-      const e = document.getElementById('fila'), n = Fila.itens.length, p = Fila.itens.filter(preso).length; e.hidden = !n; e.classList.toggle('ruim', !!p);
+      const e = document.getElementById('fila'), n = Fila.itens.length, p = Fila.itens.filter(preso).length; e.hidden = !n || (!p && !Fila.erro && navigator.onLine && Fila.itens.every(r => /^compra/.test(r.acao))); // o pedido ao fornecedor se salva a toda hora e mostra isso na própria tela
+      e.classList.toggle('ruim', !!p);
       e.textContent = p ? B.pl(p, 'registro não foi aceito', 'registros não foram aceitos') + '. Toque para ver.' : navigator.onLine ? (Fila.erro ? B.pl(n, 'registro guardado', 'registros guardados') + '. ' + Fila.erro : 'Enviando ' + B.pl(n, 'registro', 'registros')) : 'Sem internet. ' + B.pl(n, 'registro guardado', 'registros guardados') + ' no celular.';
     }
   };
