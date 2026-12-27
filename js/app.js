@@ -1,0 +1,291 @@
+// Telas do app da Carnelo. O estado vem do servidor, fica guardado no celular e recebe por cima o que ainda está na fila.
+(function () {
+  const { ic, esc, kg, rs, br } = B, $ = s => document.querySelector(s), app = document.getElementById('app');
+  let base = B.guarda('estado') || null, E = null, eu = B.guarda('eu') || null, R = {}, carregando = false, denovo = false, T = {}; // R: rascunho da tela atual; T: ids de envios diretos ainda sem resposta
+  const gestao = () => eu && eu.papel === 'Gestão', ir = h => { location.hash = '#/' + h; }, trocar = h => { location.replace('#/' + h); };
+
+  // ---------------------------------------------------------------- estado
+  function montar() {
+    if (!base) { E = null; return; }
+    E = JSON.parse(JSON.stringify(base));
+    Fila.enviados.concat(Fila.itens).forEach(f => { // enviados: já gravados, mas ainda fora do último estado lido
+      const d = f.dados, rec = E.recebimentos.find(r => r.id === d.rec), ped = E.pedidos.find(p => p.id === d.pedido);
+      if (f.acao === 'recebimento') { if (!E.recebimentos.some(r => r.id === f.id)) E.recebimentos.push({ id: f.id, tipo: d.tipo, forn: d.forn, nota: d.nota, itens: d.itens || [], vol: d.vol || 0, caixas: [] }); }
+      if (f.acao === 'caixa' && rec && !rec.caixas.some(c => c.id === f.id)) rec.caixas.push({ id: f.id, rec: d.rec, codProd: d.codProd, prod: (E.produtos.find(p => p.cod === d.codProd) || {}).nome || '', kg: d.kg, val: d.val, lote: d.lote, num: d.num, sit: 'Recebendo', erro: Fila.preso(f) ? f.erro : '' });
+      if (f.acao === 'caixaApagar') E.recebimentos.forEach(r => { r.caixas = r.caixas.filter(c => c.id !== d.caixa); });
+      if (f.acao === 'fecharRecebimento' && !Fila.preso(f)) E.recebimentos = E.recebimentos.filter(r => r.id !== d.rec);
+      if (f.acao === 'separar' && ped && !Fila.preso(f)) { ped.caixas.forEach(c => { if (c.id === d.caixa) c.conf = true; }); if (ped.caixas.every(c => c.conf)) ped.sit = 'Separado'; }
+      if (f.acao === 'entregar' && ped && !Fila.preso(f)) { ped.sit = 'Entregue'; ped.entregue = d.dia; }
+      if (f.acao === 'apelido') E.clientes.forEach(c => { if (c.cod === d.cod) c.apelido = d.apelido; });
+      if (f.acao === 'freezer' && !Fila.preso(f)) { if (d.temp !== '') E.freezer.ultima = { data: d.dia, hora: d.hora, temp: d.temp, quem: eu.nome }; E.freezer.rotinas.forEach(r => { if (d.rotinas.includes(r.nome)) { r.ultima = d.dia; r.proxima = B.mais(d.dia, r.dias); } }); }
+    });
+  }
+  const digitando = () => { const f = document.activeElement; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
+  async function atualizar(quieto) {
+    if (!B.guarda('token')) return; if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
+    try { base = await B.pedir('estado'); Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); }
+    catch (e) { if (e.sessao) sair(true); else if (!quieto || !base) { B.aviso(e.message); if (!base) desenhar(); } } finally { carregando = false; if (denovo) { denovo = false; atualizar(true); } }
+  }
+  // Envio que precisa de resposta na hora. Repete com o mesmo id se a internet cair, para nunca gravar duas vezes.
+  async function direto(botao, acao, dados, chave) {
+    const k = chave || acao; T[k] = T[k] || B.novoId(); const txt = botao && botao.innerHTML; if (botao) { botao.disabled = true; botao.textContent = 'Enviando'; }
+    try { const r = await B.pedir(acao, dados, T[k], 90000); delete T[k]; return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
+  }
+  function sair(venceu) { B.guarda('token', null); if (!venceu) { B.guarda('estado', null); B.guarda('eu', null); base = E = eu = null; Fila.enviados = []; } R = {}; trocar('entrar'); desenhar(); }
+
+  // ---------------------------------------------------------------- pedaços de tela
+  const head = (t, v) => `<header class="h"><button class="volta" data-a="ir" data-v="${v || ''}" aria-label="Voltar">${ic('back', 26)}</button><h1>${esc(t)}</h1><img src="icons/emblema.png" alt=""></header>`;
+  const tag = (c, t) => `<span class="t ${c}">${esc(t)}</span>`, al = (c, i, t, a, v) => a ? `<button class="al ${c}" data-a="${a}" data-v="${esc(v)}">${ic(i, 22)}<span class="x">${esc(t)}</span></button>` : `<div class="al ${c}">${ic(i, 22)}<span class="x">${esc(t)}</span></div>`;
+  const bt = (c, t, a, v, i, d) => `<button class="b ${c}" data-a="${a}" data-v="${esc(v || '')}" ${d ? 'disabled' : ''}>${i ? ic(i) : ''}${esc(t)}</button>`;
+  const item = (a, b, d, ac, v, pre) => `<${ac ? 'button' : 'div'} class="c" ${ac ? `data-a="${ac}" data-v="${esc(v)}"` : ''}><span class="r">${pre || ''}<span class="x"><b>${esc(a)}</b><br><span class="k">${esc(b)}</span></span>${d || ''}</span></${ac ? 'button' : 'div'}>`;
+  const ck = on => `<span class="ck ${on ? 'on' : ''}">${ic('ok', 20)}</span>`, peso = x => `<b class="n">${kg(x)}</b>`, sec = t => `<h2 class="sec">${esc(t)}</h2>`, esp = t => `<div class="esp">${esc(t)}</div>`;
+  const prazo = v => { const d = B.dias(v); return d < 0 ? tag('tr', 'Vencida') : tag(d <= 10 ? 'tr' : d <= 30 ? 'ta' : 'tv', d === 0 ? 'Vence hoje' : B.pl(d, 'dia', 'dias')); };
+  const porVal = (a, b) => a.val.localeCompare(b.val) || a.prod.localeCompare(b.prod), livres = () => E.caixas.filter(c => c.sit === 'Estoque').sort(porVal);
+  const nomeCli = c => c.apelido || c.fantasia || c.nome, soma = cs => B.r3(cs.reduce((s, c) => s + c.kg, 0)), sn = (a, v) => `<span class="sn"><button data-a="${a}" data-v="1" class="${v === true ? 'on' : ''}" aria-pressed="${v === true}">Sim</button><button data-a="${a}" data-v="0" class="${v === false ? 'on nao' : ''}" aria-pressed="${v === false}">Não</button></span>`;
+  const itensPed = cs => { const m = {}; cs.forEach(c => { const p = E.produtos.find(x => x.cod === c.codProd) || { preco: 0 }; m[c.codProd] = m[c.codProd] || { nome: c.prod, preco: p.preco, kg: 0, val: c.val }; m[c.codProd].kg = B.r3(m[c.codProd].kg + c.kg); if (c.val < m[c.codProd].val) m[c.codProd].val = c.val; }); return Object.values(m).map(i => ({ ...i, total: B.r2(i.kg * i.preco) })); };
+
+  // ---------------------------------------------------------------- telas
+  const V = {
+    entrar() {
+      if (!R.nomes) { R.nomes = B.guarda('nomes') || []; B.pedir('equipe').then(r => { R.nomes = r.nomes; B.guarda('nomes', r.nomes); desenhar(); }).catch(e => { if (!R.nomes.length) { R.falha = e.message; desenhar(); } }); }
+      const lista = R.nomes.map(n => item(n, '', ic('go', 22), 'quem', n)).join('') || (R.falha ? al('ta', 'al', R.falha) + bt('s', 'Tentar de novo', 'recarregar') : esp('Abrindo'));
+      return `<div class="capa"><img src="icons/logo.png" alt="Carnelo Distribuidora de Carnes"></div><main class="m">${!R.nome ? `<div class="big">Quem está usando?</div>${lista}` : `<div class="big">Olá, ${esc(R.nome)}</div>
+        ${R.ativar ? `<label class="sec" for="cod">Código de ativação</label><input class="in" id="cod" data-r="codigo" autocapitalize="characters" autocomplete="off" value="${esc(R.codigo)}"><div class="k">Está na planilha, aba App Equipe.</div>` : ''}
+        <label class="sec" for="pin">${R.ativar ? 'Crie um PIN de 6 números' : 'PIN de 6 números'}</label><input class="in" id="pin" data-r="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+        ${bt('p', 'Entrar', 'entrar')}<button class="link" data-a="ativar">${R.ativar ? 'Já tenho PIN' : 'Primeiro acesso ou esqueci o PIN'}</button><button class="link" data-a="quem" data-v="">Não sou eu</button>`}</main>`;
+    },
+    inicio() {
+      const h = B.hoje(), a = [], P = E.pedidos, dono = gestao();
+      if (dono) P.filter(p => p.sit === 'Aguardando').forEach(p => a.push(al('tr', 'orc', `${p.cliente}: orçamento para aprovar.`, 'ir', 'aprovar/' + p.id)));
+      P.filter(p => p.sit === 'Enviando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: o envio ao e-Gestor não terminou.`, 'ir', dono ? 'aprovar/' + p.id : 'entregas')));
+      P.filter(p => p.sit === 'Devolvido').forEach(p => a.push(al('ta', 'orc', `${p.cliente}: orçamento devolvido.`, 'ir', 'pedido/' + p.id)));
+      P.filter(p => p.sit === 'Aprovado').forEach(p => a.push(al('tv', 'ok', `${p.cliente}: aprovado, já pode separar.`, 'ir', 'separar/' + p.id)));
+      E.recebimentos.forEach(r => a.push(al('ta', 'cam', r.tipo === 'Nota' ? `Recebimento da nota ${r.nota} está aberto.` : 'Cadastro das caixas do freezer está aberto.', 'ir', 'rec/' + r.id)));
+      if (!E.freezer.ultima || E.freezer.ultima.data !== h) a.push(al('ta', 'tmp', 'Falta medir a temperatura de hoje.', 'ir', 'freezer'));
+      const venc = E.caixas.filter(c => c.sit === 'Estoque' && B.dias(c.val) <= 10); if (venc.length) a.push(al('tr', 'cx', B.pl(venc.length, 'caixa vence', 'caixas vencem') + ' em até 10 dias.', 'ir', 'estoque'));
+      const m = (i, t, v, w) => `<button class="${w || ''}" data-a="ir" data-v="${v}">${ic(i, w ? 38 : 34)}<span>${t}</span></button>`;
+      return `<div class="capa"><img src="icons/logo.png" alt="Carnelo Distribuidora de Carnes"></div><main class="m"><div class="r"><div class="x big">Olá, ${esc(eu.nome)}</div><button class="link" data-a="sair">Trocar pessoa</button></div>
+        <nav class="menu">${m('orc', 'Orçamento', 'orcamento', 'w')}${m('cam', 'Receber carne', 'receber')}${m('car', 'Separar e entregar', 'entregas')}${m('cx', 'Estoque', 'estoque')}${m('tmp', 'Freezer', 'freezer')}</nav>${a.join('')}</main>`;
+    },
+    estoque() {
+      const q = B.sem(R.q), f = c => !q || B.sem([c.prod, c.lote, c.num].join(' ')).includes(q), l = livres().filter(f), res = E.caixas.filter(c => ['Pedido', 'Reservado'].includes(c.sit)).filter(f).sort(porVal);
+      const cli = c => (E.pedidos.find(p => p.id === c.pedido) || {}).cliente || '', an = E.antigos.filter(a => !q || B.sem(a.prod).includes(q));
+      return head('Estoque') + `<main class="m"><div class="busca">${ic('bus')}<input class="in" data-r="q" data-vivo="1" id="q" placeholder="Buscar corte ou lote" value="${esc(R.q)}" aria-label="Buscar corte ou lote"></div>
+        <div><span class="big n">${kg(soma(l))}</span><div class="k">livres para vender, em ${B.pl(l.length, 'caixa', 'caixas')}</div></div>
+        ${l.map(c => item(c.prod, 'Vence ' + br(c.val) + (c.lote ? ', lote ' + c.lote : ''), prazo(c.val) + peso(c.kg))).join('') || (q ? '<p class="k">Nada encontrado.</p>' : '')}
+        ${an.length ? sec('No freezer, ainda sem foto no app') + an.map(a => item(a.prod, 'Vence ' + br(a.val), prazo(a.val) + peso(a.kg))).join('') + `<button class="link" data-a="freezerCaixas">${ic('cam')}Fotografar essas caixas</button>` : ''}
+        ${res.length ? sec('Reservado para clientes') + res.map(c => item(c.prod, cli(c) + ', vence ' + br(c.val), peso(c.kg))).join('') : ''}</main>`;
+    },
+    freezer() {
+      const L = E.freezer.limite, t = B.num(R.temp), fora = !isNaN(t) && (t < L.min || t > L.max), u = E.freezer.ultima, h = B.hoje(); R.rot = R.rot || {};
+      const lim = `${L.min} a ${L.max} °C`, rs2 = E.freezer.rotinas.filter(r => !/temperatura/i.test(r.nome)).sort((a, b) => (a.proxima || '0').localeCompare(b.proxima || '0'));
+      const quando = r => (r.dias === 1 ? 'Todo dia' : r.dias === 7 ? 'Toda semana' : 'A cada ' + r.dias + ' dias') + (r.ultima === h ? ', feito hoje' : !r.ultima ? ', ainda sem registro' : r.proxima <= h ? (r.proxima < h ? ', atrasado' : ', vence hoje') : ', próximo ' + br(r.proxima));
+      return head('Freezer') + `<main class="m"><div class="c" style="text-align:center"><label class="k" for="temp">Temperatura no termômetro</label><div class="temp"><button data-a="temp" data-v="-0.1" aria-label="Diminuir">−</button><input id="temp" data-r="temp" data-vivo="1" inputmode="text" autocomplete="off" placeholder="0,0" value="${esc(R.temp)}"><b class="big">°C</b><button data-a="temp" data-v="0.1" aria-label="Aumentar">+</button></div>${isNaN(t) ? tag('tc', 'Limite: ' + lim) : fora ? tag('tr', 'Fora do limite: ' + lim) : tag('tv', 'Dentro do limite: ' + lim)}</div>
+        ${fora ? `<label class="sec" for="feito">O que foi feito?</label><textarea class="in" id="feito" data-r="feito" placeholder="Exemplo: ajustei o botão e vou medir de novo em 1 hora">${esc(R.feito)}</textarea>` : ''}
+        ${sec('Limpeza e conferência')}${rs2.map(r => item(r.nome, quando(r), '', 'rot', r.nome, ck(R.rot[r.nome] || r.ultima === h))).join('')}
+        ${u ? sec('Última medição') + `<div class="r"><span class="x k">${br(u.data)}, ${esc(u.hora)}, ${esc(u.quem)}</span><b class="n">${String(u.temp).replace('.', ',')} °C</b>${u.temp < L.min || u.temp > L.max ? tag('tr', 'Fora') : tag('tv', 'OK')}</div>` : ''}</main><footer class="ft">${bt('p', 'Salvar', 'salvarFreezer', '', 'ok')}</footer>`;
+    },
+    receber() {
+      return head('Receber carne') + `<main class="m">${E.recebimentos.map(r => item(r.tipo === 'Nota' ? 'Continuar a nota ' + r.nota : 'Continuar as caixas do freezer', B.pl(r.caixas.length, 'caixa fotografada', 'caixas fotografadas'), ic('go', 22), 'ir', 'rec/' + r.id)).join('')}
+        <div class="big">Chegou carne nova?</div>${bt('p', 'Fotografar a nota', 'fotoNota', '', 'cam')}<p class="k">O app compara as caixas com a nota e guarda a foto dela.</p>
+        ${R.lendo ? esp(R.lendo) : R.notas ? sec('Notas que chegaram no e-mail') + (R.notas.map((n, i) => item('Nota ' + n.nota, n.forn + ', ' + br(n.data) + (n.vol ? ', ' + B.pl(n.vol, 'caixa', 'caixas') : ''), ic('go', 22), 'usarNota', i)).join('') || '<p class="k">Nenhuma nota nos últimos 45 dias.</p>') : `<button class="link" data-a="buscarNotas">${ic('bus')}Procurar a nota no e-mail</button>`}
+        <button class="link" data-a="notaMao">${ic('ed')}Digitar a nota</button>${E.antigos.length ? `<button class="link" data-a="freezerCaixas">${ic('cx')}Caixas que já estão no freezer</button>` : ''}</main>`;
+    },
+    nota() {
+      const n = R.n; if (!n) return trocar('receber');
+      const op = c => `<option value="">Escolher corte</option>` + E.produtos.map(p => `<option value="${p.cod}" ${p.cod === c ? 'selected' : ''}>${esc(p.nome)}</option>`).join('');
+      return head('Confira a nota', 'receber') + `<main class="m">${R.foto ? `<img class="foto" src="${R.foto}" alt="Foto da nota">` : ''}${n.origem === 'XML' ? al('tv', 'ok', 'Achei o arquivo da nota no e-mail. Os números abaixo são exatos.') : al('ta', 'al', R.falha || 'Compare com a nota de papel e corrija o que estiver diferente.')}
+        <div class="c linhas">${[['forn', 'Fornecedor', 'text'], ['nota', 'Número', 'numeric'], ['vol', 'Caixas', 'numeric']].map(c => `<label class="r"><span>${c[1]}</span><input data-n="${c[0]}" inputmode="${c[2]}" value="${esc(n[c[0]] || '')}"></label>`).join('')}</div>
+        ${sec('Itens da nota')}${n.origem === 'XML' ? n.itens.map(i => item(i.nome, i.vals.map(v => 'Vence ' + br(v.val)).join(', ') || 'Sem validade na nota', peso(i.kg))).join('') : n.itens.map((i, k) => `<div class="c linhas"><label class="r"><span>Corte</span><select data-i="${k}" data-c="cod">${op(i.cod)}</select></label><label class="r"><span>Peso (kg)</span><input data-i="${k}" data-c="kg" inputmode="decimal" value="${esc(i.kg)}"></label><button class="link" data-a="tirarItem" data-v="${k}">Tirar este item</button></div>`).join('') + `<button class="link" data-a="maisItem">+ Mais um item</button>`}</main><footer class="ft">${bt('g', 'OK, fotografar as caixas', 'abrirNota', '', 'ok')}</footer>`;
+    },
+    rec(id) {
+      const r = E.recebimentos.find(x => x.id === id); if (!r) return trocar('receber');
+      const m = {}; r.caixas.forEach(c => { m[c.codProd] = B.r3((m[c.codProd] || 0) + c.kg); });
+      const linhas = r.itens.map(i => { const p = prodDoItem(i), tem = p ? m[p.cod] || 0 : 0, dif = B.r3(tem - i.kg); if (p) delete m[p.cod]; return { nome: p ? p.nome : i.nome, kgNota: i.kg, tem, dif, ok: !i.kg || Math.abs(dif) <= 0.0205 }; });
+      const fora = r.itens.length ? Object.keys(m).map(k => (E.produtos.find(p => p.cod === k) || {}).nome) : [], falta = r.vol ? r.vol - r.caixas.length : 0, tudo = linhas.every(l => l.ok) && !fora.length && !falta;
+      return head(r.tipo === 'Nota' ? 'Nota ' + r.nota : 'Caixas do freezer', 'receber') + `<main class="m"><div class="r"><div class="x"><b>${esc(r.tipo === 'Nota' ? r.forn : 'Caixas que já estavam aqui')}</b><br><span class="k">${r.caixas.length}${r.vol ? ' de ' + r.vol : ''} ${r.caixas.length === 1 && !r.vol ? 'caixa fotografada' : 'caixas fotografadas'}</span></div>${r.tipo === 'Nota' && r.caixas.length ? (falta > 0 ? tag('tr', (falta === 1 ? 'Falta 1 caixa' : 'Faltam ' + falta + ' caixas')) : tudo ? tag('tv', 'Tudo certo') : tag('ta', 'Confira')) : ''}</div>
+        ${linhas.map(l => `<div class="c ${!l.ok && r.caixas.length ? 'foco' : ''}"><div class="r">${l.ok && l.kgNota ? ck(1) : `<span style="color:var(--v)">${ic('al', 30)}</span>`}<div class="x"><b>${esc(l.nome)}</b><br><span class="k">${l.kgNota ? 'Nota: ' + kg(l.kgNota) : 'Nota sem peso'}</span></div>${peso(l.tem)}</div>${!l.ok && r.caixas.length ? `<div style="color:#8a0c14;font-weight:700;margin-top:8px">${l.dif < 0 ? 'Faltam ' : 'Sobram '}${kg(Math.abs(l.dif))}</div>` : ''}</div>`).join('')}
+        ${fora.map(n => al('ta', 'al', n + ' não está na nota.')).join('')}
+        ${r.caixas.length ? sec('Caixas') + r.caixas.map(c => item(c.prod + (c.erro ? ' (não aceita)' : ''), c.erro || 'Vence ' + br(c.val) + (c.lote ? ', lote ' + c.lote : ''), peso(c.kg) + (c.sit === 'Recebendo' ? `<span style="color:var(--k)">${ic('x', 20)}</span>` : ''), c.sit === 'Recebendo' ? 'tirarCaixa' : '', c.id)).join('') : ''}
+        ${r.tipo === 'Nota' && r.caixas.length ? sec('Na chegada') + `<div class="c linhas"><label class="r"><span style="width:auto;flex:1;color:inherit;font-size:16px">Temperatura da carne (°C)</span><input data-r="temp" inputmode="text" style="flex:none;width:92px" value="${esc(R.temp)}"></label><div class="r"><span class="x">Embalagens inteiras?</span>${sn('emb', R.emb)}</div></div>` : ''}</main>
+        <footer class="ft col">${bt(tudo && r.caixas.length ? 's' : 'p', r.caixas.length ? 'Fotografar outra caixa' : 'Fotografar a primeira caixa', 'fotoCaixa', id, 'cam')}${r.caixas.length ? bt(tudo || r.tipo !== 'Nota' ? 'g' : 's', tudo || r.tipo !== 'Nota' ? 'Fechar recebimento' : 'Fechar assim e avisar o Rodrigo', 'fecharRec', id, 'ok') : ''}</footer>`;
+    },
+    caixa(id) {
+      const r = E.recebimentos.find(x => x.id === id), c = R.c; if (!r) return trocar('receber'); if (!R.foto) return trocar('rec/' + id);
+      if (!c) return head('Lendo a etiqueta', 'rec/' + id) + `<main class="m"><img class="foto" src="${R.foto}" alt="Foto da etiqueta">${esp('Lendo a etiqueta')}</main>`;
+      const p = E.produtos.find(x => x.cod === c.codProd), ed = R.editar, cf = k => c.duvida[k] ? tag('ta', 'Confira') : '';
+      const ln = (k, nome, val, campo) => `<label class="r"><span>${nome}</span>${ed ? campo : `<span class="val">${val ? esc(val) : 'Não deu para ler'}</span>`}${cf(k)}</label>`;
+      return head('Confira a caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'rec/' + id) + `<main class="m"><img class="foto" src="${R.foto}" alt="Foto da etiqueta">
+        <div class="c linhas">${ln('codProd', 'Corte', p && p.nome, `<select data-k="codProd"><option value="">Escolher</option>${E.produtos.map(x => `<option value="${x.cod}" ${x.cod === c.codProd ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}${ln('kg', 'Peso líquido', c.kg && kg(c.kg), `<input data-k="kg" inputmode="decimal" value="${c.kg ? String(c.kg.toFixed ? c.kg.toFixed(3) : c.kg).replace('.', ',') : ''}" placeholder="0,000">`)}
+        ${ln('val', 'Validade', br(c.val), `<input data-k="val" type="date" value="${esc(c.val)}">`)}${ln('lote', 'Lote', c.lote, `<input data-k="lote" inputmode="numeric" value="${esc(c.lote)}">`)}${ln('fab', 'Produção', br(c.fab), `<input data-k="fab" type="date" value="${esc(c.fab)}">`)}</div>
+        ${c.num ? `<div class="k">Caixa nº ${esc(c.num)}</div>` : ''}${c.aviso ? al('ta', 'al', c.aviso) : ''}${Object.keys(c.duvida).length ? al('ta', 'al', 'Compare com a etiqueta o que está marcado antes de dar OK.') : ''}<button class="link" data-a="fotoCaixa" data-v="${id}">${ic('cam')}Tirar outra foto</button></main>
+        <footer class="ft">${ed ? '' : bt('s', 'Editar', 'editarCaixa', '', 'ed')}${bt('g', 'OK', 'okCaixa', id, 'ok')}</footer>`;
+    },
+    orcamento() {
+      const q = B.sem(R.q), dig = String(R.q || '').replace(/\D/g, ''), cs = E.clientes, ult = [...new Set(E.pedidos.slice().reverse().map(p => p.codCli))].map(c => cs.find(x => x.cod === c)).filter(Boolean).slice(0, 5);
+      const ach = q ? cs.filter(c => B.sem([c.apelido, c.fantasia, c.nome].join(' ')).includes(q) || (dig.length >= 3 && (c.fones.replace(/\D/g, '').includes(dig) || c.doc.includes(dig)))) : [], ln = c => item(nomeCli(c), nomeCli(c) === c.nome ? c.fones : c.nome, ic('go', 22), 'cliente', c.cod);
+      return head('Novo orçamento') + `<main class="m"><label class="sec" for="q">Para qual cliente?</label><div class="busca">${ic('bus')}<input class="in" id="q" data-r="q" data-vivo="1" autocomplete="off" placeholder="Apelido, nome ou telefone" value="${esc(R.q)}"></div>
+        ${q ? ach.map(ln).join('') || '<p class="k">Nenhum cliente encontrado.</p>' : (ult.length ? sec('Últimos clientes') + ult.map(ln).join('') : '') + sec('Todos') + cs.filter(c => !ult.includes(c)).sort((a, b) => nomeCli(a).localeCompare(nomeCli(b))).map(ln).join('')}</main><footer class="ft">${bt('s', 'Cliente novo: pedir cadastro', 'ir', 'clientenovo')}</footer>`;
+    },
+    clientenovo() { return head('Cliente novo', 'orcamento') + `<main class="m"><p>O Rodrigo recebe estes dados por e-mail para cadastrar no e-Gestor.</p>${[['nome', 'Nome', 'text'], ['fone', 'Telefone', 'tel'], ['doc', 'CNPJ ou CPF', 'numeric'], ['obs', 'Endereço ou observação', 'text']].map(c => `<label class="sec" for="${c[0]}">${c[1]}</label><input class="in" id="${c[0]}" data-r="${c[0]}" inputmode="${c[2]}" value="${esc(R[c[0]])}">`).join('')}</main><footer class="ft">${bt('p', 'Pedir cadastro', 'pedirCadastro', '', 'go')}</footer>`; },
+    pedido(id) {
+      const velho = E.pedidos.find(p => p.id === id); if (id && !velho) return trocar('');
+      if (velho && !R.sel) { R.cli = velho.codCli; R.sel = velho.caixas.map(c => c.id); } if (!R.cli) return trocar('orcamento'); R.sel = R.sel || [];
+      const cli = E.clientes.find(c => c.cod === R.cli) || { nome: velho && velho.cliente, apelido: '' }, disp = livres().concat(velho ? velho.caixas : []).sort(porVal); R.sel = R.sel.filter(i => disp.some(c => c.id === i));
+      const sel = R.sel.map(i => disp.find(c => c.id === i)), cx = disp.filter(c => c.codProd === R.prod);
+      return head(nomeCli(cli), velho ? '' : 'orcamento') + `<main class="m">${velho && velho.motivo ? al('ta', 'al', 'Rodrigo devolveu: ' + velho.motivo) : ''}
+        ${R.ap !== undefined ? `<label class="sec" for="ap">Apelido para achar rápido</label><input class="in" id="ap" data-r="ap" value="${esc(R.ap)}">${bt('s', 'Salvar apelido', 'salvarApelido')}` : `<button class="link" data-a="apelido">${ic('ed', 20)}${cli.apelido ? 'Mudar apelido' : 'Dar um apelido'}</button>`}
+        ${sel.length ? sec('Itens do pedido') + sel.map(c => item(c.prod, '1 caixa, vence ' + br(c.val), peso(c.kg) + `<span style="color:var(--k)">${ic('x', 20)}</span>`, 'marcar', c.id)).join('') : ''}
+        <label class="sec" for="prod">${sel.length ? 'Mais um corte' : 'Qual corte?'}</label><select class="in" id="prod" data-a="prod"><option value="">Escolher corte</option>${E.produtos.map(p => { const n = disp.filter(c => c.codProd === p.cod).length; return `<option value="${p.cod}" ${n ? '' : 'disabled'} ${p.cod === R.prod ? 'selected' : ''}>${esc(p.nome)} (${n ? B.pl(n, 'caixa', 'caixas') : 'sem estoque'})</option>`; }).join('')}</select>
+        ${cx.length ? sec('Quais caixas?') + cx.map((c, i) => item(kg(c.kg), 'Vence ' + br(c.val), i === 0 && cx.length > 1 ? tag('tv', 'Sai primeiro') : '', 'marcar', c.id, ck(R.sel.includes(c.id)))).join('') : ''}
+        ${!disp.length ? al('ta', 'cx', 'Nenhuma caixa livre no app. Fotografe as caixas em Receber carne.') : ''}<div class="r" style="margin-top:8px"><span class="x">Total: ${B.pl(sel.length, 'caixa', 'caixas')}</span><b class="n big">${kg(soma(sel))}</b></div></main>
+        <footer class="ft ${velho ? 'col' : ''}">${bt('p', 'Enviar para o Rodrigo', 'enviarPedido', id || '', 'go', !sel.length)}${velho ? bt('s', 'Cancelar o pedido', 'cancelar', id) : ''}</footer>`;
+    },
+    aprovar(id) {
+      const p = E.pedidos.find(x => x.id === id); if (!p || !gestao()) return trocar(''); if (!['Aguardando', 'Enviando'].includes(p.sit)) return trocar('pronto/' + id);
+      const it = itensPed(p.caixas), meio = p.sit === 'Enviando'; if (R.pag === undefined) { R.pag = p.pag || 'Boleto'; R.venc = p.venc || ''; R.frete = p.frete ? String(p.frete).replace('.', ',') : ''; }
+      const total = B.r2(it.reduce((s, i) => s + i.total, 0) + (B.num(R.frete) || 0));
+      return head('Aprovar orçamento') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">Pedido ${esc(p.num)}, montado por ${esc(p.quem)} em ${br(p.em)}, ${esc(p.em.slice(11))}</div></div>
+        ${meio ? al('ta', 'al', 'A resposta do e-Gestor não chegou. Ao tocar em Concluir, o app procura o orçamento antes de criar outro.') : ''}
+        ${it.map(i => `<div class="c"><div class="r"><b class="x">${esc(i.nome)}</b><b class="n">${rs(i.total)}</b></div><div class="k n">${kg(i.kg)} x ${rs(i.preco)}</div><div class="k">Vence ${br(i.val)}</div></div>`).join('')}
+        <div class="r"><span class="x big" style="font-size:20px">Total</span><span class="n big" style="font-size:28px" id="total">${rs(total)}</span></div>
+        <div class="c linhas"><label class="r"><span>Pagamento</span><select data-r="pag" ${meio ? 'disabled' : ''}>${['Boleto', 'Pix', 'Dinheiro'].map(x => `<option ${x === R.pag ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="r"><span>Vencimento</span><input type="date" data-r="venc" min="${B.hoje()}" value="${esc(R.venc)}" ${meio ? 'disabled' : ''}></label><label class="r"><span>Frete (R$)</span><input inputmode="decimal" data-r="frete" data-vivo="1" id="frete" placeholder="Sem frete" value="${esc(R.frete)}" ${meio ? 'disabled' : ''}></label></div>
+        ${al('tc', 'orc', 'Ao aprovar, o app cria o orçamento no e-Gestor e reserva as caixas.')}${R.dev ? `<label class="sec" for="mot">Por que está devolvendo?</label><textarea class="in" id="mot" data-r="motivo">${esc(R.motivo)}</textarea>` : ''}</main>
+        <footer class="ft">${meio ? '' : bt('s', 'Devolver', 'devolver', id)}${R.dev ? '' : bt('g', meio ? 'Concluir' : 'Aprovar', 'aprovar', id, 'ok')}</footer>`;
+    },
+    pronto(id) {
+      const p = E.pedidos.find(x => x.id === id); if (!p || !p.orc) return trocar('');
+      return head('Orçamento ' + p.orc) + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : al('tv', 'ok', 'Orçamento gravado no e-Gestor e caixas reservadas.')}<div class="r"><span class="x">Total</span><b class="big n">${rs(p.total)}</b></div><div class="k">${esc(p.pag)}, vencimento ${br(p.venc)}</div>
+        ${bt('p', 'Mandar o PDF para o cliente', 'pdf', id, 'orc')}${p.sit !== 'Entregue' ? sec('Nota fiscal') + (p.nf ? al('tv', 'ok', 'Nota emitida. O pedido pode sair.') : `<p class="k">O pedido só pode sair depois da nota. Emita no e-Gestor e avise aqui.</p>` + bt('s', 'Nota emitida, pode sair', 'nf', id, 'ok')) : ''}</main>`;
+    },
+    entregas() {
+      const P = E.pedidos.slice().reverse(), g = s => P.filter(p => s.includes(p.sit)), info = p => B.pl(p.caixas.length, 'caixa', 'caixas') + ', ' + kg(p.kg), dono = gestao();
+      const bloco = (t, l, f) => l.length ? sec(t) + l.map(f).join('') : '', orc = p => dono ? `<button class="link" data-a="ir" data-v="pronto/${p.id}">${ic('orc', 22)}Orçamento ${esc(p.orc)} e nota</button>` : '';
+      return head('Separar e entregar') + `<main class="m">${bloco('Esperando o Rodrigo', g(['Aguardando', 'Enviando']), p => item(p.cliente, info(p), tag('ta', 'Aprovar'), dono ? 'ir' : '', 'aprovar/' + p.id))}
+        ${bloco('Para separar', g(['Aprovado']), p => `<div class="c foco"><button class="r" style="border:0;background:none;width:100%;text-align:left;padding:0" data-a="ir" data-v="separar/${p.id}"><span class="x"><b>${esc(p.cliente)}</b><br><span class="k">${info(p)}</span></span>${tag('tr', 'Separar')}</button>${orc(p)}</div>`)}
+        ${bloco('Pronto para entregar', g(['Separado']), p => `<div class="c"><div class="r"><div class="x"><b>${esc(p.cliente)}</b><br><span class="k">${info(p)}</span></div>${p.nf ? tag('tv', 'Separado') : tag('ta', 'Falta a nota')}</div>${p.nf ? '' : '<div class="k" style="margin-top:8px">Só pode sair depois da nota fiscal.</div>'}${orc(p)}${p.end ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(p.end)}">${ic('map', 22)}Abrir o endereço no mapa</a>` : ''}${p.nf ? bt('p', 'Entregar', 'ir', 'entregar/' + p.id, 'car') : ''}</div>`)}
+        ${bloco('Entregues', g(['Entregue']).slice(0, 10), p => item(p.cliente, info(p) + ', ' + br(p.entregue), tag('tc', 'Entregue'), dono ? 'ir' : '', 'pronto/' + p.id))}${!P.length ? '<p class="k">Nenhum pedido ainda. Comece pelo botão Orçamento.</p>' : ''}</main>`;
+    },
+    separar(id) {
+      const p = E.pedidos.find(x => x.id === id); if (!p) return trocar('entregas'); const falta = p.caixas.filter(c => !c.conf);
+      return head('Separar pedido', 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">Pegue ${p.caixas.length === 1 ? 'esta caixa' : 'estas ' + p.caixas.length + ' caixas'} no freezer</div></div>${R.lendo ? esp(R.lendo) : ''}${R.erro ? al('tr', 'al', R.erro) : ''}
+        ${p.caixas.map(c => `<div class="c ${c.conf ? '' : 'foco'}"><div class="r">${ck(c.conf)}<div class="x"><b>${esc(c.prod)}</b></div>${peso(c.kg)}</div><div class="k" style="margin:8px 0 0 42px">Vence ${br(c.val)}${c.lote ? ', lote ' + esc(c.lote) : ''}${c.num ? '<br>Caixa nº ' + esc(c.num) : ''}</div>${c.conf ? '<div style="margin:8px 0 0 42px;color:#14522b;font-weight:700">Etiqueta confere</div>' : ''}</div>`).join('')}
+        ${falta.length ? al('tc', 'al', 'Se a caixa for outra, o app avisa antes de ela sair com o cliente errado.') : al('tv', 'ok', p.nf ? 'Tudo separado. Já pode entregar.' : 'Tudo separado. Falta só a nota fiscal.')}${falta.length && R.mao ? sec('Conferir no olho') + falta.map(c => item(c.prod + ', ' + kg(c.kg), 'Toque se o peso e a validade da etiqueta são estes', '', 'confereMao', c.id)).join('') : ''}${falta.length && !R.mao ? `<button class="link" data-a="mao">A etiqueta não lê? Conferir no olho</button>` : ''}</main>
+        <footer class="ft">${falta.length ? bt('p', 'Fotografar a etiqueta', 'fotoSeparar', id, 'cam') : p.nf ? bt('p', 'Entregar', 'ir', 'entregar/' + id, 'car') : bt('s', 'Voltar aos pedidos', 'ir', 'entregas')}</footer>`;
+    },
+    entregar(id) {
+      const p = E.pedidos.find(x => x.id === id); if (!p || p.sit !== 'Separado') return trocar('entregas');
+      return head('Entregar pedido', 'entregas') + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}: ${esc([...new Set(p.caixas.map(c => c.prod))].join(', '))}</div></div>
+        <label class="sec" for="recebeu">Quem recebeu?</label><input class="in" id="recebeu" data-r="recebeu" autocomplete="off" placeholder="Nome de quem assinou" value="${esc(R.recebeu)}">
+        ${R.foto ? sec('Foto do comprovante') + `<img class="foto" src="${R.foto}" alt="Comprovante">` : `<div class="r"><span class="x">${sec('Assinatura na tela')}</span><button class="link" data-a="limparSig">Limpar</button></div><canvas class="sig" id="sig" aria-label="Espaço para assinar com o dedo"></canvas><div class="k" style="text-align:center">ou</div>`}
+        ${bt('s', R.foto ? 'Tirar outra foto' : 'Foto do comprovante', 'fotoComp', '', 'cam')}<div class="c linhas"><label class="r"><span style="width:auto;flex:1;color:inherit;font-size:16px">Temperatura na saída (°C)</span><input data-r="temp" inputmode="text" style="flex:none;width:92px" value="${esc(R.temp)}"></label></div>${al('tc', 'ok', 'Sem internet? O app guarda e envia quando o sinal voltar.')}</main><footer class="ft">${bt('g', 'Confirmar entrega', 'confirmarEntrega', id, 'ok')}</footer>`;
+    },
+    fila() {
+      const N = { recebimento: 'Nota de fornecedor', caixa: 'Caixa', caixaApagar: 'Caixa retirada', fecharRecebimento: 'Fechamento do recebimento', freezer: 'Freezer', separar: 'Separação', entregar: 'Entrega', apelido: 'Apelido' }, l = Fila.itens.filter(Fila.preso); if (!l.length) return trocar('');
+      return head('Registros não aceitos') + `<main class="m">${l.map(r => `<div class="c"><b>${N[r.acao] || r.acao}</b><p class="k">${esc(r.erro)}</p><div class="r" style="margin-top:10px">${bt('s', 'Tentar de novo', 'filaDeNovo', r.n)}${bt('s', R.certeza === r.n ? 'Apagar mesmo' : 'Apagar', 'filaApagar', r.n)}</div></div>`).join('')}</main>`;
+    }
+  };
+  const prodDoItem = i => E.produtos.find(p => (i.cod && p.cod === i.cod) || (i.etq && p.etq === i.etq) || (i.ean && p.ean && p.ean.slice(0, 12) === i.ean.slice(0, 12)));
+
+  let tela = '';
+  function desenhar() {
+    const [v, id] = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/'), nome = !B.guarda('token') ? 'entrar' : v === 'entrar' || !V[v] ? 'inicio' : v, chave = nome + '/' + (id || '');
+    if (chave !== tela) { const leva = R.leva; R = leva || {}; tela = chave; scrollTo(0, 0); }
+    if (nome !== 'entrar' && !E) { app.innerHTML = `<div class="capa"><img src="icons/logo.png" alt="Carnelo"></div>${carregando || navigator.onLine ? esp('Buscando os dados') : `<main class="m">${al('ta', 'al', 'Sem internet. Conecte uma vez para carregar os dados.')}</main>`}${carregando ? '' : `<main class="m">${bt('s', 'Tentar de novo', 'atualizar')}</main>`}`; return; }
+    const f = document.activeElement, foco = f && f.id && app.contains(f) ? [f.id, f.selectionStart] : null, html = V[nome](id); if (typeof html !== 'string') return;
+    const sigAntes = document.getElementById('sig'); app.innerHTML = html;
+    if (foco) { const n = document.getElementById(foco[0]); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(foco[1], foco[1]); } catch (e) { /* campo sem cursor */ } } }
+    const s = document.getElementById('sig'); if (s) { if (sigAntes && R.assinou) s.replaceWith(sigAntes); else assinatura(s); }
+  }
+  function assinatura(c) {
+    const k = devicePixelRatio || 1, x = c.getContext('2d'); c.width = c.clientWidth * k; c.height = c.clientHeight * k; x.scale(k, k); x.lineWidth = 2.5; x.lineCap = x.lineJoin = 'round'; let on = false; const p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...p(e)); }; c.onpointermove = e => { if (!on) return; x.lineTo(...p(e)); x.stroke(); R.assinou = (R.assinou || 0) + 1; }; c.onpointerup = c.onpointercancel = () => { on = false; };
+  }
+  const sigFoto = () => { const c = document.getElementById('sig'), o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0); return o.toDataURL('image/png'); };
+  const abrirCom = (h, r) => { R = { leva: r }; if (location.hash === '#/' + h) { tela = ''; desenhar(); } else ir(h); };
+
+  // ---------------------------------------------------------------- toques
+  async function fotografarCaixa(id) {
+    const r = E.recebimentos.find(x => x.id === id), foto = await Ler.camera('Caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'Encaixe a etiqueta inteira na moldura', 'caixa'); if (!foto) return;
+    const alvo = { foto }; if (location.hash === '#/caixa/' + id) { R = alvo; desenhar(); } else { R = { leva: alvo }; if (location.hash.startsWith('#/rec/')) ir('caixa/' + id); else trocar('caixa/' + id); }
+    const c = await Ler.etiqueta(foto, E, r.itens); alvo.c = c; alvo.editar = !c.codProd || !c.kg || !c.val; if (R === alvo) desenhar();
+  }
+  const A = {
+    ir: v => ir(v), recarregar: () => { R = {}; desenhar(); }, atualizar: () => { atualizar(); desenhar(); }, sair: () => { if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar de pessoa.'); sair(); },
+    quem: v => { R = { nomes: R.nomes, nome: v }; desenhar(); }, ativar: () => { R.ativar = !R.ativar; desenhar(); },
+    async entrar(v, b) { if (!/^\d{6}$/.test(R.pin || '')) return B.aviso('O PIN tem 6 números.'); b.disabled = true;
+      try { const r = await B.pedir('entrar', { nome: R.nome, pin: R.pin, codigo: R.ativar ? R.codigo || ' ' : undefined }); B.guarda('token', r.token); eu = { nome: r.nome, papel: r.papel }; B.guarda('eu', eu); R = {}; trocar(''); atualizar(); desenhar(); Fila.enviar(); }
+      catch (e) { b.disabled = false; if (e.ativar) { R.ativar = true; desenhar(); } B.aviso(e.message); } },
+    temp(v) { const t = B.num(R.temp); R.temp = String(B.r2((isNaN(t) ? (E.freezer.ultima ? E.freezer.ultima.temp : 3) : t) + (isNaN(t) ? 0 : Number(v)))).replace('.', ','); desenhar(); },
+    rot(v) { R.rot[v] = !R.rot[v]; desenhar(); }, emb(v) { R.emb = v === '1'; desenhar(); },
+    async salvarFreezer() { const t = B.num(R.temp), rot = Object.keys(R.rot || {}).filter(k => R.rot[k]), L = E.freezer.limite; if (isNaN(t) && !rot.length) return B.aviso('Escreva a temperatura ou marque uma rotina.'); if (!isNaN(t) && (t < L.min || t > L.max) && !(R.feito || '').trim()) return B.aviso('Escreva o que foi feito.');
+      await Fila.por('freezer', { temp: isNaN(t) ? '' : t, dia: B.hoje(), hora: B.hora(), rotinas: rot, feito: R.feito || '' }); B.aviso('Freezer salvo.'); ir(''); },
+    async buscarNotas() { R.lendo = 'Procurando no e-mail'; desenhar(); const eu_ = R; try { const r = await B.pedir('notas', {}, undefined, 120000); eu_.notas = r.notas; } catch (e) { B.aviso(e.message); } eu_.lendo = ''; if (R === eu_) desenhar(); },
+    async fotoNota() {
+      const foto = await Ler.camera('Foto da nota', 'Enquadre a nota inteira, com boa luz', 'nota'); if (!foto) return; R.lendo = 'Lendo a nota'; desenhar(); let n, falha = ''; const aqui = R;
+      try { const r = await Ler.nota(foto); n = { ...r.nota, origem: r.origem }; } catch (e) { falha = e.message + ' A foto ficou guardada. Digite os dados da nota.'; n = { itens: [], origem: 'Foto' }; } if (R !== aqui) return;
+      n.itens = n.itens.map(i => ({ ...i, cod: (prodDoItem(i) || {}).cod || '', kg: n.origem === 'XML' ? i.kg : i.kg ? String(i.kg).replace('.', ',') : '' })); if (!n.itens.length) n.itens.push({ cod: '', kg: '' }); abrirCom('nota', { n, foto, falha });
+    },
+    usarNota: v => { const n = R.notas[v]; abrirCom('nota', { n: { ...n, origem: 'XML' } }); }, notaMao: () => abrirCom('nota', { n: { origem: 'Digitada', forn: '', nota: '', vol: '', itens: [{ cod: '', kg: '' }] }, falha: 'Copie os dados da nota de papel.' }),
+    maisItem: () => { R.n.itens.push({ cod: '', kg: '' }); desenhar(); }, tirarItem: v => { R.n.itens.splice(v, 1); desenhar(); },
+    async abrirNota() {
+      const n = R.n, itens = n.origem === 'XML' ? n.itens : n.itens.filter(i => i.cod || i.kg).map(i => { const p = E.produtos.find(x => x.cod === i.cod) || {}; return { etq: p.etq || i.etq || '', ean: p.ean || i.ean || '', nome: p.nome || '', kg: B.num(i.kg), vals: i.vals || [], cod: i.cod }; });
+      if (!String(n.nota || '').replace(/\D/g, '')) return B.aviso('Falta o número da nota.'); if (!String(n.forn || '').trim()) return B.aviso('Falta o nome do fornecedor.'); if (itens.some(i => !i.nome || !(i.kg > 0))) return B.aviso('Confira o corte e o peso de cada item.');
+      const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Nota', nota: String(n.nota).replace(/\D/g, '').replace(/^0+/, ''), forn: n.forn, chave: n.chave, vol: Number(n.vol) || 0, itens, origem: n.origem, foto: R.foto || '' }, id); trocar('rec/' + id);
+    },
+    async freezerCaixas() { const r = E.recebimentos.find(x => x.tipo === 'Freezer'); if (r) return ir('rec/' + r.id); const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Freezer', itens: [], origem: 'Freezer' }, id); ir('rec/' + id); },
+    fotoCaixa: fotografarCaixa, editarCaixa: () => { R.editar = true; desenhar(); },
+    async okCaixa(id) {
+      const c = R.c, r = E.recebimentos.find(x => x.id === id), falta = !c.codProd ? 'o corte' : !(c.kg > 0.5 && c.kg < 60) ? 'o peso' : !c.val ? 'a validade' : ''; if (falta) { R.editar = true; desenhar(); return B.aviso('Confira ' + falta + '.'); }
+      if (c.val < B.hoje()) return B.aviso('Essa caixa está vencida. Separe e avise o Rodrigo.', 8000); if (c.num && E.caixas.concat(r.caixas).some(x => x.num === c.num)) return B.aviso('Essa caixa já foi fotografada.', 8000); if (!c.lote && !R.semLote) { R.semLote = R.editar = true; desenhar(); return B.aviso('Escreva o lote da etiqueta. Se ele não aparece, toque em OK de novo.', 8000); }
+      if (R.salvando) return; R.salvando = 1;
+      await Fila.por('caixa', { rec: id, codProd: c.codProd, kg: B.r3(c.kg), val: c.val, fab: c.fab, lote: c.lote, num: c.num, etq: c.etq, foto: R.foto }); B.aviso('Caixa guardada.', 2500); const n = r.caixas.length + 1; trocar('rec/' + id); if (r.vol && n < r.vol) fotografarCaixa(id);
+    },
+    async tirarCaixa(v) { if (R.tirar !== v) { R.tirar = v; return B.aviso('Toque de novo para tirar essa caixa da lista.'); } const f = Fila.itens.find(x => x.acao === 'caixa' && x.id === v); if (f && !Fila.enviando) await Fila.tirar(f.n); else await Fila.por('caixaApagar', { caixa: v }); },
+    async fecharRec(id) { const r = E.recebimentos.find(x => x.id === id), t = B.num(R.temp); if (r.tipo === 'Nota') { if (R.emb === undefined) return B.aviso('Marque se as embalagens estão inteiras.'); if (isNaN(t)) return B.aviso('Falta a temperatura da carne na chegada.'); }
+      await Fila.por('fecharRecebimento', { rec: id, temp: isNaN(t) ? '' : t, embalagem: R.emb !== false }); B.aviso('Recebimento fechado. As caixas entram no estoque.'); ir('estoque'); },
+    cliente: v => abrirCom('pedido', { cli: v }), apelido: () => { R.ap = (E.clientes.find(c => c.cod === R.cli) || {}).apelido || ''; desenhar(); },
+    async salvarApelido() { const a = R.ap.trim(); delete R.ap; await Fila.por('apelido', { cod: R.cli, apelido: a }); },
+    marcar(v) { R.sel = R.sel.includes(v) ? R.sel.filter(x => x !== v) : R.sel.concat(v); desenhar(); },
+    async enviarPedido(v, b) { if (await direto(b, 'pedido', { cliente: R.cli, caixas: R.sel, pedido: v || undefined }, 'pedido:' + R.cli + R.sel.join())) { B.aviso('Pedido enviado para o Rodrigo.'); ir('entregas'); atualizar(true); } else atualizar(true); },
+    async cancelar(v, b) { if (!R.certeza) { R.certeza = 1; return B.aviso('Toque de novo para cancelar o pedido.'); } if (await direto(b, 'cancelar', { pedido: v })) { B.aviso('Pedido cancelado. As caixas voltaram ao estoque.'); ir(''); atualizar(true); } },
+    async pedirCadastro(v, b) { if (!(R.nome || '').trim()) return B.aviso('Falta o nome.'); if (await direto(b, 'clienteNovo', { nome: R.nome, fone: R.fone, doc: R.doc, obs: R.obs })) { B.aviso('Pedido de cadastro enviado.'); ir(''); } },
+    async devolver(v, b) { if (!R.dev) { R.dev = 1; desenhar(); document.getElementById('mot').focus(); return; } if (!(R.motivo || '').trim()) return B.aviso('Escreva o motivo.'); if (await direto(b, 'devolver', { pedido: v, motivo: R.motivo })) { B.aviso('Devolvido para o Nicolas.'); ir(''); atualizar(true); } },
+    async aprovar(v, b) {
+      if (!R.venc) return B.aviso('Falta a data do vencimento.'); const p = E.pedidos.find(x => x.id === v), fr = (R.frete || '').trim() ? B.num(R.frete) : 0; if (isNaN(fr)) return B.aviso('Confira o frete.'); const total = B.r2(itensPed(p.caixas).reduce((s, i) => s + i.total, 0) + fr);
+      const r = await direto(b, 'aprovar', { pedido: v, pag: R.pag, venc: R.venc, frete: fr, total }, 'aprovar' + v); await atualizar(true); if (r) { R = { leva: { avisoOrc: r.aviso } }; trocar('pronto/' + v); }
+    },
+    async pdf(v, b) {
+      const t = b.innerHTML; b.disabled = true; b.textContent = 'Montando o PDF';
+      try {
+        if (!R.pdf) { const d = await B.pedir('pdf', { pedido: v }); R.pdf = new File([await Pdf.gerar(d)], `Orcamento-${d.orc}-Carnelo.pdf`, { type: 'application/pdf' }); const l = new FileReader(); l.onload = () => B.pedir('guardarPdf', { pedido: v, pdf: l.result }, B.novoId(), 90000).catch(e => console.error(e)); l.readAsDataURL(R.pdf); }
+        if (navigator.canShare && navigator.canShare({ files: [R.pdf] })) { try { await navigator.share({ files: [R.pdf] }); } catch (e) { if (e.name === 'NotAllowedError') B.aviso('PDF pronto. Toque de novo para mandar.'); } } else { const a = document.createElement('a'); a.href = URL.createObjectURL(R.pdf); a.download = R.pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
+      } catch (e) { B.aviso(e.message); } b.disabled = false; b.innerHTML = t;
+    },
+    async nf(v, b) { if (await direto(b, 'notaEmitida', { pedido: v })) { await atualizar(true); desenhar(); } },
+    async fotoSeparar(id) {
+      const foto = await Ler.camera('Conferir a caixa', 'Encaixe a etiqueta inteira na moldura', 'caixa'); if (!foto) return; R.erro = ''; R.lendo = 'Conferindo a etiqueta'; desenhar(); const aqui = R, c = Ler.interpretar(await Ler.codigos(foto)), p = E.pedidos.find(x => x.id === id), prod = E.produtos.find(x => c.etq && x.etq === c.etq); aqui.lendo = ''; if (R !== aqui) return;
+      const f = p.caixas.filter(x => !x.conf), ok = c.num ? f.find(x => x.num === c.num) || f.find(x => !x.num && prod && x.codProd === prod.cod && c.kg && Math.abs(x.kg - c.kg) < 0.0005) : null;
+      if (ok) { B.aviso('Etiqueta confere.', 2500); await Fila.por('separar', { pedido: id, caixa: ok.id }); }
+      else { R.erro = !c.num ? 'Não consegui ler o QR Code da etiqueta. Chegue mais perto e tente de novo.' : p.caixas.some(x => x.conf && x.num === c.num) ? 'Essa caixa já foi conferida.' : 'Caixa errada: a nº ' + c.num + (prod ? ' é ' + prod.nome + ' e' : '') + ' não é deste pedido.'; desenhar(); }
+    },
+    mao: () => { R.mao = 1; desenhar(); }, async confereMao(v) { const p = E.pedidos.find(x => x.caixas.some(c => c.id === v)); await Fila.por('separar', { pedido: p.id, caixa: v }); },
+    limparSig: () => { R.assinou = 0; desenhar(); }, async fotoComp() { const f = await Ler.camera('Comprovante', 'Enquadre a assinatura ou a caixa entregue', 'livre'); if (f) { R.foto = f; desenhar(); } },
+    async confirmarEntrega(id) { if (!(R.recebeu || '').trim()) return B.aviso('Escreva o nome de quem recebeu.'); if (!R.foto && !(R.assinou > 5)) return B.aviso('Falta a assinatura ou a foto.'); const t = B.num(R.temp), foto = R.foto || sigFoto(); if (R.salvando) return; R.salvando = 1;
+      await Fila.por('entregar', { pedido: id, recebeu: R.recebeu, foto, temp: isNaN(t) ? '' : t, dia: B.hoje() }); B.aviso('Entrega registrada.'); ir('entregas'); },
+    filaDeNovo: v => Fila.soltar(Fila.itens.find(r => r.n === Number(v))), filaApagar: v => { if (R.certeza !== Number(v)) { R.certeza = Number(v); return desenhar(); } Fila.tirar(Number(v)); }
+  };
+  app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName !== 'SELECT' && !b.disabled && A[b.dataset.a]) A[b.dataset.a](b.dataset.v, b); });
+  app.addEventListener('input', e => {
+    const t = e.target, d = t.dataset;
+    if (d.r) { R[d.r] = t.value; if (d.vivo) desenhar(); }
+    if (d.n) R.n[d.n] = t.value; if (d.i) R.n.itens[d.i][d.c] = t.value;
+    if (d.k) { R.c[d.k] = d.k === 'kg' ? B.num(t.value) || 0 : t.value; delete R.c.duvida[d.k]; const s = t.closest('label').querySelector('.t'); if (s) s.remove(); if (d.k === 'codProd') R.c.aviso = ''; }
+  });
+  app.addEventListener('change', e => { if (e.target.dataset.a === 'prod') { R.prod = e.target.value; desenhar(); } });
+  addEventListener('hashchange', () => { desenhar(); if (['', '#/', '#/entregas', '#/estoque'].includes(location.hash)) atualizar(true); });
+  document.addEventListener('fila', () => { montar(); desenhar(); }); document.addEventListener('enviado', () => atualizar(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.querySelector('.cam')) { atualizar(true); Fila.enviar(); } });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
+  Fila.carregar().then(() => { montar(); desenhar(); atualizar(!!base); Fila.enviar(); });
+})();

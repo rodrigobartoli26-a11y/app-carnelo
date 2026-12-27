@@ -1,0 +1,36 @@
+// Funções pequenas usadas por todas as telas.
+(function () {
+  const I = {
+    cam: '<path d="M4 8h3.5L9 5.500h6L16.500 8H20a1 1 0 0 1 1 1v9.500a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.500" r="3.600"/>', orc: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
+    car: '<path d="M2 6h12v11H2zM14 10h4.500l3 3.500V17H14"/><circle cx="7" cy="18" r="2"/><circle cx="17.500" cy="18" r="2"/>', cx: '<path d="M3 8l9-4.500L21 8v9l-9 4.500L3 17z"/><path d="M3 8l9 4.500L21 8M12 12.500v9"/>',
+    tmp: '<path d="M10 14V5a2 2 0 0 1 4 0v9a4.200 4.200 0 1 1-4 0z"/><path d="M12 9v8"/>', ok: '<path d="M4.500 12.500l5 5L19.500 7"/>', back: '<path d="M15 5l-7 7 7 7"/>', go: '<path d="M9 5l7 7-7 7"/>', ed: '<path d="M4 20l1-4.500L16 4.500 19.500 8 8.500 19z"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>', bus: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>', al: '<path d="M12 4l9.500 16.500h-19z"/><path d="M12 10v5M12 17.500v.500"/>', map: '<path d="M12 21.500s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9.500" r="2.500"/>'
+  };
+  const B = {
+    ic: (n, s) => `<svg class="i" width="${s || 24}" height="${s || 24}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`,
+    esc: t => String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+    kg: x => (Number(x) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' kg',
+    rs: x => 'R$ ' + (Number(x) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    r3: x => Math.round(Number(x) * 1000) / 1000, r2: x => Math.round((Number(x) + 1e-9) * 100) / 100,
+    br: iso => iso ? iso.slice(0, 10).split('-').reverse().join('/') : '',
+    num: t => { const s = String(t || '').trim().replace(/[^\d,.\-]/g, ''); return s === '' ? NaN : Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); },
+    hoje: () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); },
+    hora: () => new Date().toTimeString().slice(0, 5),
+    mais: (iso, n) => new Date(new Date(iso + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10),
+    dias: iso => Math.round((new Date(iso + 'T12:00:00Z') - new Date(B.hoje() + 'T12:00:00Z')) / 864e5),
+    novoId: () => Date.now().toString(36) + '-' + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, '0')).join(''),
+    sem: t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(),
+    pl: (n, um, varios) => n + ' ' + (n === 1 ? um : varios),
+    guarda(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('carnelo.' + k)); if (v === null) localStorage.removeItem('carnelo.' + k); else localStorage.setItem('carnelo.' + k, JSON.stringify(v)); } catch (e) { return null; } },
+    aviso(t, ms) { const e = document.getElementById('aviso'); e.textContent = t; e.hidden = false; clearTimeout(B._t); B._t = setTimeout(() => { e.hidden = true; }, ms || 5000); },
+    // Fala com o servidor. text/plain evita uma checagem do navegador que o Google não responde.
+    async pedir(acao, dados, id, ms) {
+      if (!CONFIG.SERVIDOR) throw Object.assign(new Error('O app ainda não foi ligado à planilha.'), { recusado: true });
+      const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 60000); let j;
+      try { const r = await fetch(CONFIG.SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao, dados: dados || {}, id, token: B.guarda('token') || '' }), signal: c.signal }); j = await r.json(); }
+      catch (e) { throw Object.assign(new Error(navigator.onLine ? 'O servidor não respondeu. Tente de novo.' : 'Sem internet agora.'), { rede: true }); } finally { clearTimeout(t); }
+      if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j); return j;
+    }
+  };
+  window.B = B;
+})();
