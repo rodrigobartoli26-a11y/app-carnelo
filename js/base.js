@@ -26,11 +26,15 @@
     guarda(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('carnelo.' + k)); if (v === null) localStorage.removeItem('carnelo.' + k); else localStorage.setItem('carnelo.' + k, JSON.stringify(v)); } catch (e) { return null; } },
     aviso(t, ms) { const e = document.getElementById('aviso'); e.textContent = t; e.hidden = false; clearTimeout(B._t); B._t = setTimeout(() => { e.hidden = true; }, ms || 5000); },
     // Fala com o servidor. text/plain evita uma checagem do navegador que o Google não responde.
+    // Se a resposta se perder no caminho, tenta de novo sozinho com o mesmo id: o servidor reconhece e não grava duas vezes.
     async pedir(acao, dados, id, ms, teste, comEstado) {
+      for (let n = 1; ; n++) try { return await B.pedir1(acao, dados, id, ms, teste, comEstado); } catch (e) { if (!e.rede || e.demorou || acao === 'entrar' || n > 2 || !navigator.onLine) throw e; await new Promise(ok => setTimeout(ok, 1200 * n)); }
+    },
+    async pedir1(acao, dados, id, ms, teste, comEstado) {
       if (!CONFIG.SERVIDOR) throw Object.assign(new Error('O app ainda não foi ligado à planilha.'), { recusado: true });
       const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 60000); let j;
       try { const r = await fetch(CONFIG.SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao, dados: dados || {}, id, teste: teste === undefined ? !!B.teste : !!teste, token: B.guarda('token') || '', como: B.guarda('como') || undefined, comEstado: comEstado || undefined }), signal: c.signal }); j = await r.json(); }
-      catch (e) { throw Object.assign(new Error(navigator.onLine ? 'O servidor não respondeu. Tente de novo.' : 'Sem internet agora.'), { rede: true }); } finally { clearTimeout(t); }
+      catch (e) { throw Object.assign(new Error(navigator.onLine ? 'O servidor não respondeu. Tente de novo.' : 'Sem internet agora.'), { rede: true, demorou: c.signal.aborted }); } finally { clearTimeout(t); }
       if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j); return j;
     }
   };
