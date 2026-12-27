@@ -84,12 +84,13 @@
         ${res.length ? sec('Reservado para clientes') + res.map(c => item(c.prod, cli(c) + ', vence ' + br(c.val), peso(c.kg))).join('') : ''}</main>`;
     },
     freezer() {
-      const L = E.freezer.limite, t = B.num(R.temp), fora = !isNaN(t) && (t < L.min || t > L.max), u = E.freezer.ultima, h = B.hoje(); R.rot = R.rot || {};
+      const L = E.freezer.limite, t = B.num(R.temp), fora = !isNaN(t) && (t < L.min || t > L.max), u = E.freezer.ultima, h = B.hoje(), mini = f => `<img class="mini" src="${f.foto}" alt="Foto das ${f.hora}">`; R.rot = R.rot || {};
       const lim = `${L.min} a ${L.max} °C`, rs2 = E.freezer.rotinas.filter(r => !/temperatura/i.test(r.nome)).sort((a, b) => (a.proxima || '0').localeCompare(b.proxima || '0'));
       const quando = r => (r.dias === 1 ? 'Todo dia' : r.dias === 7 ? 'Toda semana' : 'A cada ' + r.dias + ' dias') + (r.ultima === h ? ', feito hoje' : !r.ultima ? ', ainda sem registro' : r.proxima <= h ? (r.proxima < h ? ', atrasado' : ', vence hoje') : ', próximo ' + br(r.proxima));
       return head('Freezer') + `<main class="m"><div class="c" style="text-align:center"><label class="k" for="temp">Temperatura no termômetro</label><div class="temp"><button data-a="temp" data-v="-0.1" aria-label="Diminuir">−</button><input id="temp" data-r="temp" data-vivo="1" inputmode="text" autocomplete="off" placeholder="0,0" value="${esc(R.temp)}"><b class="big">°C</b><button data-a="temp" data-v="0.1" aria-label="Aumentar">+</button></div>${isNaN(t) ? tag('tc', 'Limite: ' + lim) : fora ? tag('tr', 'Fora do limite: ' + lim) : tag('tv', 'Dentro do limite: ' + lim)}</div>
+        ${R.fotoT ? `<img class="foto" src="${R.fotoT.foto}" alt="Foto do termômetro">` : ''}${bt('s', R.fotoT ? 'Tirar outra foto' : 'Foto do termômetro', 'fotoTemp', '', 'cam')}
         ${fora ? `<label class="sec" for="feito">O que foi feito?</label><textarea class="in" id="feito" data-r="feito" placeholder="Exemplo: ajustei o botão e vou medir de novo em 1 hora">${esc(R.feito)}</textarea>` : ''}
-        ${sec('Limpeza e conferência')}${rs2.map(r => item(r.nome, quando(r), '', 'rot', r.nome, ck(R.rot[r.nome] || r.ultima === h))).join('')}
+        ${sec('Limpeza e conferência')}<p class="k">Toque no que você fez. A câmera abre e a foto sai com a data e a hora.</p>${rs2.map(r => { const f = R.rot[r.nome]; return item(r.nome, f ? 'Foto às ' + f.hora + '. Toque para desmarcar.' : quando(r), f ? mini(f) : ic('cam', 22), 'rot', r.nome, ck(f || r.ultima === h)); }).join('')}
         ${u ? sec('Última medição') + `<div class="r"><span class="x k">${br(u.data)}, ${esc(u.hora)}, ${esc(u.quem)}</span><b class="n">${String(u.temp).replace('.', ',')} °C</b>${u.temp < L.min || u.temp > L.max ? tag('tr', 'Fora') : tag('tv', 'OK')}</div>` : ''}</main><footer class="ft">${bt('p', 'Salvar', 'salvarFreezer', '', 'ok')}</footer>`;
     },
     receber() {
@@ -139,7 +140,7 @@
       const fim = p => [[p + 'cep', 'CEP', 'numeric'], [p + 'rua', 'Rua'], [p + 'num', 'Número'], [p + 'compl', 'Complem.'], [p + 'bairro', 'Bairro'], [p + 'cidade', 'Cidade']];
       return head(id ? 'Conferir cliente novo' : 'Cliente novo', id ? '' : 'orcamento') + `<main class="m">${R.lendo ? esp(R.lendo) : id ? `<p class="k">${esc(reg.quem)} pediu em ${br(reg.em)}, ${esc(reg.em.slice(11))}. Confira e toque no botão para cadastrar.</p>` : `${bt('s', 'Foto ou print com os dados', 'fotoCliente', '', 'cam')}
         <label class="sec" for="texto">Ou cole aqui tudo o que o cliente mandou</label><textarea class="in" id="texto" data-r="texto" rows="4" placeholder="Nome, CNPJ ou CPF, telefone, endereço, em qualquer ordem">${esc(R.texto || '')}</textarea>${bt('s', 'Preencher com o texto', 'lerTexto', '', 'ed')}`}
-        ${R.lido ? al('tv', 'ok', 'Preenchi o que encontrei. Confira antes de seguir.') : ''}${(R.avisos || []).map(t => al('ta', 'al', t)).join('')}
+        ${R.lido ? al('tv', 'ok', 'Preenchi o que encontrei. Confira antes de seguir.') : ''}${(R.avisos || []).map(t => al('ta', 'al', t)).join('')}${R.ja && !id ? bt('p', 'Fazer orçamento para ele', 'usarCliente', R.ja, 'orc') : ''}
         <h2 class="sec" id="ficha" style="scroll-margin-top:110px">Dados do cliente</h2>${ln([['doc', 'CNPJ/CPF'], ['nome', 'Nome'], ['fantasia', 'Fantasia'], ['contato', 'Contato'], ['fone', 'Telefone', 'tel'], ['email', 'E-mail', 'email']])}<button class="link" data-a="buscarCnpj">${ic('bus', 20)}Completar pelo CNPJ</button>
         ${sec('Endereço da nota fiscal')}${ln(fim(''))}
         ${f.outra ? sec('Endereço da entrega') + ln(fim('e_').concat([['e_ref', 'Procurar'], ['e_fone', 'Telefone', 'tel']])) + `<button class="link" data-a="mesmaEntrega">${ic('x', 20)}Entregar no mesmo endereço</button>` : `<button class="link" data-a="outraEntrega">${ic('map', 20)}Entregar em outro endereço</button>`}</main>
@@ -242,9 +243,11 @@
   // Manda a foto ou o texto para o servidor e preenche a ficha. O que já estava escrito só muda se vier coisa nova.
   async function lerCliente(d) {
     const aqui = R; aqui.lendo = d.foto ? 'Lendo a foto' : 'Lendo os dados'; aqui.avisos = []; desenhar();
-    try { const r = await B.pedir('lerCliente', d, undefined, 90000); Object.keys(r.ficha).forEach(k => { if (r.ficha[k]) aqui.f[k] = r.ficha[k]; }); aqui.avisos = r.avisos; aqui.lido = r.achou > 0; if (aqui.lido) aqui.texto = ''; if (aqui.f.e_rua || aqui.f.e_cep) aqui.f.outra = true; } catch (e) { if (e.sessao) sair(true); aqui.avisos = [e.message]; }
+    try { const r = await B.pedir('lerCliente', d, undefined, 90000); Object.keys(r.ficha).forEach(k => { if (r.ficha[k]) aqui.f[k] = r.ficha[k]; }); aqui.avisos = r.avisos; aqui.ja = r.ja; aqui.lido = r.achou > 0; if (aqui.lido) aqui.texto = ''; if (aqui.f.e_rua || aqui.f.e_cep) aqui.f.outra = true; } catch (e) { if (e.sessao) sair(true); aqui.avisos = [e.message]; }
     aqui.lendo = ''; if (R === aqui) { desenhar(); const a = document.getElementById('ficha'); if (a && aqui.lido) a.scrollIntoView({ block: 'start' }); }
   }
+  // Foto tirada na hora, sem galeria, com data, hora e nome por cima.
+  async function naHora(titulo, dica, assunto) { let hora = ''; const foto = await Ler.camera(titulo, dica, 'livre', () => { hora = B.hora(); return [br(B.hoje()) + '  ' + hora, assunto + ' | ' + eu.nome + (E.teste ? ' | TESTE' : '')]; }); return foto ? { foto, hora: hora || B.hora() } : null; }
   const abrirCom = (h, r) => { R = { leva: r }; if (location.hash === '#/' + h) { tela = ''; desenhar(); } else ir(h); };
 
   // ---------------------------------------------------------------- toques
@@ -262,9 +265,10 @@
       try { const r = await B.pedir('entrar', { nome: R.nome, pin: R.pin, codigo: R.ativar ? R.codigo || ' ' : undefined }); B.guarda('token', r.token); eu = { nome: r.nome, papel: r.papel }; B.guarda('eu', eu); R = {}; trocar(''); atualizar(); desenhar(); Fila.enviar(); }
       catch (e) { b.disabled = false; if (e.ativar) { R.ativar = true; desenhar(); } B.aviso(e.message); } },
     temp(v) { const t = B.num(R.temp); R.temp = String(B.r2((isNaN(t) ? (E.freezer.ultima ? E.freezer.ultima.temp : 3) : t) + (isNaN(t) ? 0 : Number(v)))).replace('.', ','); desenhar(); },
-    rot(v) { R.rot[v] = !R.rot[v]; desenhar(); }, emb(v) { R.emb = v === '1'; desenhar(); },
-    async salvarFreezer() { const t = B.num(R.temp), rot = Object.keys(R.rot || {}).filter(k => R.rot[k]), L = E.freezer.limite; if (isNaN(t) && !rot.length) return B.aviso('Escreva a temperatura ou marque uma rotina.'); if (!isNaN(t) && (t < L.min || t > L.max) && !(R.feito || '').trim()) return B.aviso('Escreva o que foi feito.');
-      await Fila.por('freezer', { temp: isNaN(t) ? '' : t, dia: B.hoje(), hora: B.hora(), rotinas: rot, feito: R.feito || '' }); B.aviso('Freezer salvo.'); ir(''); },
+    async fotoTemp() { const f = await naHora('Foto do termômetro', 'Mostre o número do termômetro', 'Temperatura do freezer'); if (f) { R.fotoT = f; desenhar(); } },
+    async rot(v) { if (R.rot[v]) { delete R.rot[v]; return desenhar(); } const aqui = R, f = await naHora(v, 'Mostre o que foi feito', v); if (f && R === aqui) { R.rot[v] = f; desenhar(); } }, emb(v) { R.emb = v === '1'; desenhar(); },
+    async salvarFreezer() { const t = B.num(R.temp), rot = Object.keys(R.rot || {}).filter(k => R.rot[k]), L = E.freezer.limite; if (isNaN(t) && !rot.length) return B.aviso(R.fotoT ? 'Escreva a temperatura que aparece na foto.' : 'Escreva a temperatura ou marque uma rotina.'); if (R.fotoT && isNaN(t)) return B.aviso('Escreva a temperatura que aparece na foto.'); if (!isNaN(t) && !R.fotoT) return B.aviso('Falta a foto do termômetro.'); if (!isNaN(t) && (t < L.min || t > L.max) && !(R.feito || '').trim()) return B.aviso('Escreva o que foi feito.');
+      await Fila.por('freezer', { temp: isNaN(t) ? '' : t, dia: B.hoje(), hora: R.fotoT ? R.fotoT.hora : B.hora(), rotinas: rot, feito: R.feito || '', fotos: { temp: R.fotoT, rotinas: R.rot } }); B.aviso('Freezer salvo.'); ir(''); },
     async buscarNotas() { R.lendo = 'Procurando no e-mail'; desenhar(); const eu_ = R; try { const r = await B.pedir('notas', {}, undefined, 120000); eu_.notas = r.notas; } catch (e) { B.aviso(e.message); } eu_.lendo = ''; if (R === eu_) desenhar(); },
     async fotoNota() {
       const foto = await Ler.camera('Foto da nota', 'Enquadre a nota inteira, com boa luz', 'nota'); if (!foto) return; R.lendo = 'Lendo a nota'; desenhar(); let n, falha = ''; const aqui = R;
@@ -307,6 +311,7 @@
     async concluirOrc(id, b) { const r = await direto(b, 'concluirOrcamento', { pedido: id }); await atualizar(true); if (r) R.avisoOrc = r.aviso; desenhar(); },
     async virarPedido(id, b) { if (await direto(b, 'virarPedido', { pedido: id })) { await atualizar(true); if (gestao()) return ir('aprovar/' + id); B.aviso('Pedido enviado para o Rodrigo aprovar.'); ir('entregas'); } },
     async cancelar(v, b) { if (!R.certeza) { R.certeza = 1; return B.aviso('Toque de novo para cancelar o pedido.'); } if (await direto(b, 'cancelar', { pedido: v })) { B.aviso('Pedido cancelado. As caixas voltaram ao estoque.'); ir(''); atualizar(true); } },
+    usarCliente: v => abrirCom('pedido', { cli: v }),
     async fotoCliente() { const f = await Ler.camera('Dados do cliente', 'Cartão CNPJ, documento ou print da conversa', 'nota'); if (f) lerCliente({ foto: f }); },
     lerTexto() { if (!(R.texto || '').trim()) return B.aviso('Cole os dados do cliente primeiro.'); lerCliente({ texto: R.texto }); },
     buscarCnpj() { if ((R.f.doc || '').replace(/[^A-Za-z0-9]/g, '').length !== 14) return B.aviso('Digite o CNPJ inteiro para buscar.'); lerCliente({ texto: R.f.doc }); },

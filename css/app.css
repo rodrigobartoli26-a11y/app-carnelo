@@ -60,3 +60,4 @@ select{appearance:none;-webkit-appearance:none;pointer-events:none;text-overflow
 .outras .link{flex:1;font-size:15.5px}
 .outras{gap:4px}.outras .cel{flex:1.7}
 .fx{margin-top:10px}.foto.tira{max-height:170px}section.c>.al{margin-top:10px}section.c>.k{margin-top:4px}
+.mini{width:54px;height:54px;object-fit:cover;border-radius:8px;flex:none}
