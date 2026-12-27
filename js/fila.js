@@ -6,7 +6,7 @@
   const Fila = {
     preso, itens: [], enviados: [], erro: '', enviando: false,
     async carregar() { Fila.itens = await tx('readonly', s => s.getAll()); Fila.barra(); },
-    async por(acao, dados, id) { await tx('readwrite', s => s.add({ id: id || B.novoId(), acao, dados, tentativas: 0 })); await Fila.carregar(); document.dispatchEvent(new Event('fila')); Fila.enviar(); },
+    async por(acao, dados, id) { await tx('readwrite', s => s.add({ id: id || B.novoId(), acao, dados, teste: !!B.teste, tentativas: 0 })); await Fila.carregar(); document.dispatchEvent(new Event('fila')); Fila.enviar(); },
     async tirar(n) { await tx('readwrite', s => s.delete(n)); await Fila.carregar(); document.dispatchEvent(new Event('fila')); },
     async soltar(r) { r.recusado = false; r.tentativas = 0; await tx('readwrite', s => s.put(r)); await Fila.carregar(); Fila.enviar(); },
     async enviar() {
@@ -16,7 +16,7 @@
         for (const r of Fila.itens.slice()) {
           // O que não foi aceito fica guardado e não segura os outros, só o que depende dele.
           if (r.recusado || parados.some(id => JSON.stringify(r.dados).includes('"' + id + '"'))) { parados.push(r.id); continue; }
-          try { await B.pedir(r.acao, r.dados, r.id, 90000); await tx('readwrite', s => s.delete(r.n)); Fila.enviados.push(r); Fila.itens = Fila.itens.filter(x => x.n !== r.n); Fila.erro = ''; foi++; Fila.barra(); }
+          try { await B.pedir(r.acao, r.dados, r.id, 90000, !!r.teste); await tx('readwrite', s => s.delete(r.n)); Fila.enviados.push(r); Fila.itens = Fila.itens.filter(x => x.n !== r.n); Fila.erro = ''; foi++; Fila.barra(); }
           catch (e) {
             Fila.erro = e.message; if (e.rede || e.sessao) break;
             r.erro = e.message; r.recusado = !!e.recusado; r.tentativas++; await tx('readwrite', s => s.put(r)); if (!preso(r)) break; parados.push(r.id);

@@ -40,21 +40,21 @@
 
   // Câmera com moldura. Sem permissão ou sem câmera, usa a câmera normal do celular.
   function reduzir(fonte, w, h, max) { const f = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * f); c.height = Math.round(h * f); c.getContext('2d').drawImage(fonte, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85); }
-  function doArquivo(max) {
-    return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); i.hidden = true; i.id = 'arquivoFoto'; document.body.append(i);
+  function doArquivo(max, galeria) {
+    return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; if (!galeria) i.setAttribute('capture', 'environment'); i.hidden = true; i.id = 'arquivoFoto'; document.body.append(i);
       i.onchange = async () => { const f = i.files[0]; i.remove(); if (!f) return ok(null); try { const b = await createImageBitmap(f, { imageOrientation: 'from-image' }); ok(reduzir(b, b.width, b.height, max)); } catch (e) { B.aviso('Não consegui abrir essa foto. Tente de novo.'); ok(null); } }; i.oncancel = () => { i.remove(); ok(null); }; i.click(); });
   }
   function camera(titulo, dica, tipo) {
     const max = tipo === 'nota' ? 2400 : 2000;
     return new Promise(ok => {
       const e = document.createElement('div'); let fluxo, vivo = true; e.className = 'cam'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', titulo);
-      e.innerHTML = `<div class="r"><button class="volta" aria-label="Fechar">${B.ic('x', 28)}</button><b class="x" style="font-size:19px">${B.esc(titulo)}</b></div><div class="vis"><video playsinline muted autoplay></video>${tipo === 'livre' ? '' : `<div class="mold ${tipo === 'nota' ? 'nota' : ''}"></div>`}</div><p>${B.esc(dica)}</p><button class="disp" aria-label="Tirar foto"></button><button class="link">Usar a câmera do celular</button>`;
+      e.innerHTML = `<div class="r"><button class="volta" aria-label="Fechar">${B.ic('x', 28)}</button><b class="x" style="font-size:19px">${B.esc(titulo)}</b></div><div class="vis"><video playsinline muted autoplay></video>${tipo === 'livre' ? '' : `<div class="mold ${tipo === 'nota' ? 'nota' : ''}"></div>`}</div><p>${B.esc(dica)}</p><button class="disp" aria-label="Tirar foto"></button><div class="r outras"><button class="link gal">${B.ic('img')}Galeria</button><button class="link cel">${B.ic('cam')}Câmera do celular</button></div>`;
       const fim = v => { if (!vivo) return; vivo = false; if (fluxo) fluxo.getTracks().forEach(t => t.stop()); removeEventListener('popstate', sai); e.remove(); ok(v); }, sai = () => fim(null), v = e.querySelector('video');
-      e.querySelector('.volta').onclick = sai; addEventListener('popstate', sai); e.querySelector('.link').onclick = async () => { const f = await doArquivo(max); if (f) fim(f); };
-      e.querySelector('.disp').onclick = async () => { if (!v.videoWidth) return e.querySelector('.link').click(); fim(reduzir(v, v.videoWidth, v.videoHeight, max)); };
+      e.querySelector('.volta').onclick = sai; addEventListener('popstate', sai); const arq = g => async () => { const f = await doArquivo(max, g); if (f) fim(f); }; e.querySelector('.gal').onclick = arq(true); e.querySelector('.cel').onclick = arq(false);
+      e.querySelector('.disp').onclick = async () => { if (!v.videoWidth) return e.querySelector('.cel').click(); fim(reduzir(v, v.videoWidth, v.videoHeight, max)); };
       document.body.append(e);
       (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } }) : Promise.reject())
-        .then(s => { if (!vivo) return s.getTracks().forEach(t => t.stop()); fluxo = s; v.srcObject = s; }).catch(() => { const p = e.querySelector('p'); p.textContent = 'Não consegui abrir a câmera aqui. Toque em "Usar a câmera do celular".'; });
+        .then(s => { if (!vivo) return s.getTracks().forEach(t => t.stop()); fluxo = s; v.srcObject = s; }).catch(() => { const p = e.querySelector('p'); p.textContent = 'Não consegui abrir a câmera aqui. Toque em "Câmera do celular" ou escolha uma foto da galeria.'; });
     });
   }
   window.Ler = { etiqueta, nota, camera, codigos, interpretar, juntar };

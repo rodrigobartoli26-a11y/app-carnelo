@@ -6,11 +6,11 @@
 
   // ---------------------------------------------------------------- estado
   function montar() {
-    if (!base) { E = null; return; }
+    B.teste = !!(base && base.teste); if (!base) { E = null; return; }
     E = JSON.parse(JSON.stringify(base));
     Fila.enviados.concat(Fila.itens).forEach(f => { // enviados: já gravados, mas ainda fora do último estado lido
       const d = f.dados, rec = E.recebimentos.find(r => r.id === d.rec), ped = E.pedidos.find(p => p.id === d.pedido);
-      if (f.acao === 'recebimento') { if (!E.recebimentos.some(r => r.id === f.id)) E.recebimentos.push({ id: f.id, tipo: d.tipo, forn: d.forn, nota: d.nota, itens: d.itens || [], vol: d.vol || 0, caixas: [] }); }
+      if (f.acao === 'recebimento') { if (!E.recebimentos.some(r => r.id === f.id)) E.recebimentos.push({ id: f.id, tipo: d.tipo, forn: d.forn, nota: d.nota, itens: d.itens || [], vol: d.vol || 0, caixas: [], erro: Fila.preso(f) ? f.erro : '' }); }
       if (f.acao === 'caixa' && rec && !rec.caixas.some(c => c.id === f.id)) rec.caixas.push({ id: f.id, rec: d.rec, codProd: d.codProd, prod: (E.produtos.find(p => p.cod === d.codProd) || {}).nome || '', kg: d.kg, val: d.val, lote: d.lote, num: d.num, sit: 'Recebendo', erro: Fila.preso(f) ? f.erro : '' });
       if (f.acao === 'caixaApagar') E.recebimentos.forEach(r => { r.caixas = r.caixas.filter(c => c.id !== d.caixa); });
       if (f.acao === 'fecharRecebimento' && !Fila.preso(f)) E.recebimentos = E.recebimentos.filter(r => r.id !== d.rec);
@@ -20,7 +20,7 @@
       if (f.acao === 'freezer' && !Fila.preso(f)) { if (d.temp !== '') E.freezer.ultima = { data: d.dia, hora: d.hora, temp: d.temp, quem: eu.nome }; E.freezer.rotinas.forEach(r => { if (d.rotinas.includes(r.nome)) { r.ultima = d.dia; r.proxima = B.mais(d.dia, r.dias); } }); }
     });
   }
-  const digitando = () => { const f = document.activeElement; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
+  const digitando = () => { const f = document.activeElement; if (document.querySelector('.folha')) return true; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
   async function atualizar(quieto) {
     if (!B.guarda('token')) return; if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
     try { base = await B.pedir('estado'); Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); }
@@ -60,7 +60,7 @@
       P.filter(p => p.sit === 'Enviando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: o envio ao e-Gestor não terminou.`, 'ir', dono ? 'aprovar/' + p.id : 'entregas')));
       P.filter(p => p.sit === 'Devolvido').forEach(p => a.push(al('ta', 'orc', `${p.cliente}: orçamento devolvido.`, 'ir', 'pedido/' + p.id)));
       P.filter(p => p.sit === 'Aprovado').forEach(p => a.push(al('tv', 'ok', `${p.cliente}: aprovado, já pode separar.`, 'ir', 'separar/' + p.id)));
-      E.recebimentos.forEach(r => a.push(al('ta', 'cam', r.tipo === 'Nota' ? `Recebimento da nota ${r.nota} está aberto.` : 'Cadastro das caixas do freezer está aberto.', 'ir', 'rec/' + r.id)));
+      E.recebimentos.filter(r => !r.erro).forEach(r => a.push(al('ta', 'cam', r.tipo === 'Nota' ? `Recebimento da nota ${r.nota} está aberto.` : 'Cadastro das caixas do freezer está aberto.', 'ir', 'rec/' + r.id)));
       if (!E.freezer.ultima || E.freezer.ultima.data !== h) a.push(al('ta', 'tmp', 'Falta medir a temperatura de hoje.', 'ir', 'freezer'));
       const venc = E.caixas.filter(c => c.sit === 'Estoque' && B.dias(c.val) <= 10); if (venc.length) a.push(al('tr', 'cx', B.pl(venc.length, 'caixa vence', 'caixas vencem') + ' em até 10 dias.', 'ir', 'estoque'));
       const m = (i, t, v, w) => `<button class="${w || ''}" data-a="ir" data-v="${v}">${ic(i, w ? 38 : 34)}<span>${t}</span></button>`;
@@ -86,20 +86,21 @@
         ${u ? sec('Última medição') + `<div class="r"><span class="x k">${br(u.data)}, ${esc(u.hora)}, ${esc(u.quem)}</span><b class="n">${String(u.temp).replace('.', ',')} °C</b>${u.temp < L.min || u.temp > L.max ? tag('tr', 'Fora') : tag('tv', 'OK')}</div>` : ''}</main><footer class="ft">${bt('p', 'Salvar', 'salvarFreezer', '', 'ok')}</footer>`;
     },
     receber() {
-      return head('Receber carne') + `<main class="m">${E.recebimentos.map(r => item(r.tipo === 'Nota' ? 'Continuar a nota ' + r.nota : 'Continuar as caixas do freezer', B.pl(r.caixas.length, 'caixa fotografada', 'caixas fotografadas'), ic('go', 22), 'ir', 'rec/' + r.id)).join('')}
+      return head('Receber carne') + `<main class="m">${E.recebimentos.filter(r => !r.erro).map(r => item(r.tipo === 'Nota' ? 'Continuar a nota ' + r.nota : 'Continuar as caixas do freezer', B.pl(r.caixas.length, 'caixa fotografada', 'caixas fotografadas'), ic('go', 22), 'ir', 'rec/' + r.id)).join('')}
         <div class="big">Chegou carne nova?</div>${bt('p', 'Fotografar a nota', 'fotoNota', '', 'cam')}<p class="k">O app compara as caixas com a nota e guarda a foto dela.</p>
-        ${R.lendo ? esp(R.lendo) : R.notas ? sec('Notas que chegaram no e-mail') + (R.notas.map((n, i) => item('Nota ' + n.nota, n.forn + ', ' + br(n.data) + (n.vol ? ', ' + B.pl(n.vol, 'caixa', 'caixas') : ''), ic('go', 22), 'usarNota', i)).join('') || '<p class="k">Nenhuma nota nos últimos 45 dias.</p>') : `<button class="link" data-a="buscarNotas">${ic('bus')}Procurar a nota no e-mail</button>`}
+        ${R.lendo ? esp(R.lendo) : R.notas ? sec('Notas que chegaram no e-mail') + (R.notas.map((n, i) => item('Nota ' + n.nota, n.forn + ', ' + br(n.data) + (n.vol ? ', ' + B.pl(n.vol, 'caixa', 'caixas') : ''), n.feita ? tag('tc', 'Já lançada') : ic('go', 22), 'usarNota', i)).join('') || '<p class="k">Nenhuma nota nos últimos 45 dias.</p>') : `<button class="link" data-a="buscarNotas">${ic('bus')}Procurar a nota no e-mail</button>`}
         <button class="link" data-a="notaMao">${ic('ed')}Digitar a nota</button>${E.antigos.length ? `<button class="link" data-a="freezerCaixas">${ic('cx')}Caixas que já estão no freezer</button>` : ''}</main>`;
     },
     nota() {
       const n = R.n; if (!n) return trocar('receber');
       const op = c => `<option value="">Escolher corte</option>` + E.produtos.map(p => `<option value="${p.cod}" ${p.cod === c ? 'selected' : ''}>${esc(p.nome)}</option>`).join('');
-      return head('Confira a nota', 'receber') + `<main class="m">${R.foto ? `<img class="foto" src="${R.foto}" alt="Foto da nota">` : ''}${n.origem === 'XML' ? al('tv', 'ok', 'Achei o arquivo da nota no e-mail. Os números abaixo são exatos.') : al('ta', 'al', R.falha || 'Compare com a nota de papel e corrija o que estiver diferente.')}
+      return head('Confira a nota', 'receber') + `<main class="m">${R.foto ? `<img class="foto" src="${R.foto}" alt="Foto da nota">` : ''}${n.feita ? al('tr', 'al', JA) : ''}${n.origem === 'XML' ? al('tv', 'ok', 'Achei o arquivo da nota no e-mail. Os números abaixo são exatos.') : al('ta', 'al', R.falha || 'Compare com a nota de papel e corrija o que estiver diferente.')}
         <div class="c linhas">${[['forn', 'Fornecedor', 'text'], ['nota', 'Número', 'numeric'], ['vol', 'Caixas', 'numeric']].map(c => `<label class="r"><span>${c[1]}</span><input data-n="${c[0]}" inputmode="${c[2]}" value="${esc(n[c[0]] || '')}"></label>`).join('')}</div>
-        ${sec('Itens da nota')}${n.origem === 'XML' ? n.itens.map(i => item(i.nome, i.vals.map(v => 'Vence ' + br(v.val)).join(', ') || 'Sem validade na nota', peso(i.kg))).join('') : n.itens.map((i, k) => `<div class="c linhas"><label class="r"><span>Corte</span><select data-i="${k}" data-c="cod">${op(i.cod)}</select></label><label class="r"><span>Peso (kg)</span><input data-i="${k}" data-c="kg" inputmode="decimal" value="${esc(i.kg)}"></label><button class="link" data-a="tirarItem" data-v="${k}">Tirar este item</button></div>`).join('') + `<button class="link" data-a="maisItem">+ Mais um item</button>`}</main><footer class="ft">${bt('g', 'OK, fotografar as caixas', 'abrirNota', '', 'ok')}</footer>`;
+        ${sec('Itens da nota')}${n.origem === 'XML' ? n.itens.map(i => item(i.nome, i.vals.map(v => 'Vence ' + br(v.val)).join(', ') || 'Sem validade na nota', peso(i.kg))).join('') : n.itens.map((i, k) => `<div class="c linhas"><label class="r"><span>Corte</span><select data-i="${k}" data-c="cod">${op(i.cod)}</select></label><label class="r"><span>Peso (kg)</span><input data-i="${k}" data-c="kg" inputmode="decimal" value="${esc(i.kg)}"></label><button class="link" data-a="tirarItem" data-v="${k}">Tirar este item</button></div>`).join('') + `<button class="link" data-a="maisItem">+ Mais um item</button>`}</main><footer class="ft">${bt('g', 'OK, fotografar as caixas', 'abrirNota', '', 'ok', n.feita)}</footer>`;
     },
     rec(id) {
       const r = E.recebimentos.find(x => x.id === id); if (!r) return trocar('receber');
+      if (r.erro) return head(r.tipo === 'Nota' ? 'Nota ' + r.nota : 'Caixas do freezer', 'receber') + `<main class="m">${al('tr', 'al', r.erro)}<p class="k">Este recebimento não foi aberto. Apague o registro para começar de novo.</p>${bt('s', 'Ver o registro', 'ir', 'fila')}</main>`;
       const m = {}; r.caixas.forEach(c => { m[c.codProd] = B.r3((m[c.codProd] || 0) + c.kg); });
       const linhas = r.itens.map(i => { const p = prodDoItem(i), tem = p ? m[p.cod] || 0 : 0, dif = B.r3(tem - i.kg); if (p) delete m[p.cod]; return { nome: p ? p.nome : i.nome, kgNota: i.kg, tem, dif, ok: !i.kg || Math.abs(dif) <= 0.0205 }; });
       const fora = r.itens.length ? Object.keys(m).map(k => (E.produtos.find(p => p.cod === k) || {}).nome) : [], falta = r.vol ? r.vol - r.caixas.length : 0, tudo = linhas.every(l => l.ok) && !fora.length && !falta;
@@ -116,7 +117,7 @@
       const p = E.produtos.find(x => x.cod === c.codProd), ed = R.editar, cf = k => c.duvida[k] ? tag('ta', 'Confira') : '';
       const ln = (k, nome, val, campo) => `<label class="r"><span>${nome}</span>${ed ? campo : `<span class="val">${val ? esc(val) : 'Não deu para ler'}</span>`}${cf(k)}</label>`;
       return head('Confira a caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'rec/' + id) + `<main class="m"><img class="foto" src="${R.foto}" alt="Foto da etiqueta">
-        <div class="c linhas">${ln('codProd', 'Corte', p && p.nome, `<select data-k="codProd"><option value="">Escolher</option>${E.produtos.map(x => `<option value="${x.cod}" ${x.cod === c.codProd ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}${ln('kg', 'Peso líquido', c.kg && kg(c.kg), `<input data-k="kg" inputmode="decimal" value="${c.kg ? String(c.kg.toFixed ? c.kg.toFixed(3) : c.kg).replace('.', ',') : ''}" placeholder="0,000">`)}
+        <div class="c linhas">${ln('codProd', 'Corte', p && p.nome, `<select data-k="codProd" aria-label="Corte"><option value="">Escolher</option>${E.produtos.map(x => `<option value="${x.cod}" ${x.cod === c.codProd ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}${ln('kg', 'Peso líquido', c.kg && kg(c.kg), `<input data-k="kg" inputmode="decimal" value="${c.kg ? String(c.kg.toFixed ? c.kg.toFixed(3) : c.kg).replace('.', ',') : ''}" placeholder="0,000">`)}
         ${ln('val', 'Validade', br(c.val), `<input data-k="val" type="date" value="${esc(c.val)}">`)}${ln('lote', 'Lote', c.lote, `<input data-k="lote" inputmode="numeric" value="${esc(c.lote)}">`)}${ln('fab', 'Produção', br(c.fab), `<input data-k="fab" type="date" value="${esc(c.fab)}">`)}</div>
         ${c.num ? `<div class="k">Caixa nº ${esc(c.num)}</div>` : ''}${c.aviso ? al('ta', 'al', c.aviso) : ''}${Object.keys(c.duvida).length ? al('ta', 'al', 'Compare com a etiqueta o que está marcado antes de dar OK.') : ''}<button class="link" data-a="fotoCaixa" data-v="${id}">${ic('cam')}Tirar outra foto</button></main>
         <footer class="ft">${ed ? '' : bt('s', 'Editar', 'editarCaixa', '', 'ed')}${bt('g', 'OK', 'okCaixa', id, 'ok')}</footer>`;
@@ -136,7 +137,7 @@
       return head(nomeCli(cli), velho ? '' : 'orcamento') + `<main class="m">${velho && velho.motivo ? al('ta', 'al', 'Rodrigo devolveu: ' + velho.motivo) : ''}
         ${R.ap !== undefined ? `<label class="sec" for="ap">Apelido para achar rápido</label><input class="in" id="ap" data-r="ap" value="${esc(R.ap)}">${bt('s', 'Salvar apelido', 'salvarApelido')}` : `<button class="link" data-a="apelido">${ic('ed', 20)}${cli.apelido ? 'Mudar apelido' : 'Dar um apelido'}</button>`}
         ${sel.length ? sec('Itens do pedido') + sel.map(c => item(c.prod, '1 caixa, vence ' + br(c.val), peso(c.kg) + `<span style="color:var(--k)">${ic('x', 20)}</span>`, 'marcar', c.id)).join('') : ''}
-        <label class="sec" for="prod">${sel.length ? 'Mais um corte' : 'Qual corte?'}</label><select class="in" id="prod" data-a="prod"><option value="">Escolher corte</option>${E.produtos.map(p => { const n = disp.filter(c => c.codProd === p.cod).length; return `<option value="${p.cod}" ${n ? '' : 'disabled'} ${p.cod === R.prod ? 'selected' : ''}>${esc(p.nome)} (${n ? B.pl(n, 'caixa', 'caixas') : 'sem estoque'})</option>`; }).join('')}</select>
+        <label class="sec" for="prod">${sel.length ? 'Mais um corte' : 'Qual corte?'}</label><span class="sel"><select class="in" id="prod" data-a="prod"><option value="">Escolher corte</option>${E.produtos.map(p => { const n = disp.filter(c => c.codProd === p.cod).length; return `<option value="${p.cod}" ${n ? '' : 'disabled'} ${p.cod === R.prod ? 'selected' : ''}>${esc(p.nome)} (${n ? B.pl(n, 'caixa', 'caixas') : 'sem estoque'})</option>`; }).join('')}</select></span>
         ${cx.length ? sec('Quais caixas?') + cx.map((c, i) => item(kg(c.kg), 'Vence ' + br(c.val), i === 0 && cx.length > 1 ? tag('tv', 'Sai primeiro') : '', 'marcar', c.id, ck(R.sel.includes(c.id)))).join('') : ''}
         ${!disp.length ? al('ta', 'cx', 'Nenhuma caixa livre no app. Fotografe as caixas em Receber carne.') : ''}<div class="r" style="margin-top:8px"><span class="x">Total: ${B.pl(sel.length, 'caixa', 'caixas')}</span><b class="n big">${kg(soma(sel))}</b></div></main>
         <footer class="ft ${velho ? 'col' : ''}">${bt('p', 'Enviar para o Rodrigo', 'enviarPedido', id || '', 'go', !sel.length)}${velho ? bt('s', 'Cancelar o pedido', 'cancelar', id) : ''}</footer>`;
@@ -150,13 +151,13 @@
         ${it.map(i => `<div class="c"><div class="r"><b class="x">${esc(i.nome)}</b><b class="n">${rs(i.total)}</b></div><div class="k n">${kg(i.kg)} x ${rs(i.preco)}</div><div class="k">Vence ${br(i.val)}</div></div>`).join('')}
         <div class="r"><span class="x big" style="font-size:20px">Total</span><span class="n big" style="font-size:28px" id="total">${rs(total)}</span></div>
         <div class="c linhas"><label class="r"><span>Pagamento</span><select data-r="pag" ${meio ? 'disabled' : ''}>${['Boleto', 'Pix', 'Dinheiro'].map(x => `<option ${x === R.pag ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="r"><span>Vencimento</span><input type="date" data-r="venc" min="${B.hoje()}" value="${esc(R.venc)}" ${meio ? 'disabled' : ''}></label><label class="r"><span>Frete (R$)</span><input inputmode="decimal" data-r="frete" data-vivo="1" id="frete" placeholder="Sem frete" value="${esc(R.frete)}" ${meio ? 'disabled' : ''}></label></div>
-        ${al('tc', 'orc', 'Ao aprovar, o app cria o orçamento no e-Gestor e reserva as caixas.')}${R.dev ? `<label class="sec" for="mot">Por que está devolvendo?</label><textarea class="in" id="mot" data-r="motivo">${esc(R.motivo)}</textarea>` : ''}</main>
+        ${al('tc', 'orc', E.teste ? 'Modo teste: ao aprovar, o orçamento é só de mentira. Nada vai para o e-Gestor.' : 'Ao aprovar, o app cria o orçamento no e-Gestor e reserva as caixas.')}${R.dev ? `<label class="sec" for="mot">Por que está devolvendo?</label><textarea class="in" id="mot" data-r="motivo">${esc(R.motivo)}</textarea>` : ''}</main>
         <footer class="ft">${meio ? '' : bt('s', 'Devolver', 'devolver', id)}${R.dev ? '' : bt('g', meio ? 'Concluir' : 'Aprovar', 'aprovar', id, 'ok')}</footer>`;
     },
     pronto(id) {
       const p = E.pedidos.find(x => x.id === id); if (!p || !p.orc) return trocar('');
-      return head('Orçamento ' + p.orc) + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : al('tv', 'ok', 'Orçamento gravado no e-Gestor e caixas reservadas.')}<div class="r"><span class="x">Total</span><b class="big n">${rs(p.total)}</b></div><div class="k">${esc(p.pag)}, vencimento ${br(p.venc)}</div>
-        ${bt('p', 'Mandar o PDF para o cliente', 'pdf', id, 'orc')}${p.sit !== 'Entregue' ? sec('Nota fiscal') + (p.nf ? al('tv', 'ok', 'Nota emitida. O pedido pode sair.') : `<p class="k">O pedido só pode sair depois da nota. Emita no e-Gestor e avise aqui.</p>` + bt('s', 'Nota emitida, pode sair', 'nf', id, 'ok')) : ''}</main>`;
+      return head('Orçamento ' + p.orc) + `<main class="m"><div><span class="big">${esc(p.cliente)}</span><div class="k">${B.pl(p.caixas.length, 'caixa', 'caixas')}, ${kg(p.kg)}</div></div>${R.avisoOrc ? al('tr', 'al', R.avisoOrc) : al('tv', 'ok', E.teste ? 'Orçamento de teste pronto. Nada foi criado no e-Gestor.' : 'Orçamento gravado no e-Gestor e caixas reservadas.')}<div class="r"><span class="x">Total</span><b class="big n">${rs(p.total)}</b></div><div class="k">${esc(p.pag)}, vencimento ${br(p.venc)}</div>
+        ${bt('p', 'Mandar o PDF para o cliente', 'pdf', id, 'orc')}${p.sit !== 'Entregue' ? sec('Nota fiscal') + (p.nf ? al('tv', 'ok', 'Nota emitida. O pedido pode sair.') : `<p class="k">${E.teste ? 'Modo teste: não emita nota nenhuma. Toque no botão para continuar.' : 'O pedido só pode sair depois da nota. Emita no e-Gestor e avise aqui.'}</p>` + bt('s', 'Nota emitida, pode sair', 'nf', id, 'ok')) : ''}</main>`;
     },
     entregas() {
       const P = E.pedidos.slice().reverse(), g = s => P.filter(p => s.includes(p.sit)), info = p => B.pl(p.caixas.length, 'caixa', 'caixas') + ', ' + kg(p.kg), dono = gestao();
@@ -185,6 +186,7 @@
       return head('Registros não aceitos') + `<main class="m">${l.map(r => `<div class="c"><b>${N[r.acao] || r.acao}</b><p class="k">${esc(r.erro)}</p><div class="r" style="margin-top:10px">${bt('s', 'Tentar de novo', 'filaDeNovo', r.n)}${bt('s', R.certeza === r.n ? 'Apagar mesmo' : 'Apagar', 'filaApagar', r.n)}</div></div>`).join('')}</main>`;
     }
   };
+  const JA = 'Esta nota já foi lançada antes do app. Para cadastrar as caixas dela, use "Caixas que já estão no freezer".';
   const prodDoItem = i => E.produtos.find(p => (i.cod && p.cod === i.cod) || (i.etq && p.etq === i.etq) || (i.ean && p.ean && p.ean.slice(0, 12) === i.ean.slice(0, 12)));
 
   let tela = '';
@@ -193,7 +195,7 @@
     if (chave !== tela) { const leva = R.leva; R = leva || {}; tela = chave; scrollTo(0, 0); }
     if (nome !== 'entrar' && !E) { app.innerHTML = `<div class="capa"><img src="icons/logo.png" alt="Carnelo"></div>${carregando || navigator.onLine ? esp('Buscando os dados') : `<main class="m">${al('ta', 'al', 'Sem internet. Conecte uma vez para carregar os dados.')}</main>`}${carregando ? '' : `<main class="m">${bt('s', 'Tentar de novo', 'atualizar')}</main>`}`; return; }
     const f = document.activeElement, foco = f && f.id && app.contains(f) ? [f.id, f.selectionStart] : null, html = V[nome](id); if (typeof html !== 'string') return;
-    const sigAntes = document.getElementById('sig'); app.innerHTML = html;
+    const sigAntes = document.getElementById('sig'); app.innerHTML = (E && E.teste && nome !== 'entrar' ? '<div class="faixa">MODO TESTE. Nada é gravado de verdade.</div>' : '') + html;
     if (foco) { const n = document.getElementById(foco[0]); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(foco[1], foco[1]); } catch (e) { /* campo sem cursor */ } } }
     const s = document.getElementById('sig'); if (s) { if (sigAntes && R.assinou) s.replaceWith(sigAntes); else assinatura(s); }
   }
@@ -226,14 +228,15 @@
       try { const r = await Ler.nota(foto); n = { ...r.nota, origem: r.origem }; } catch (e) { falha = e.message + ' A foto ficou guardada. Digite os dados da nota.'; n = { itens: [], origem: 'Foto' }; } if (R !== aqui) return;
       n.itens = n.itens.map(i => ({ ...i, cod: (prodDoItem(i) || {}).cod || '', kg: n.origem === 'XML' ? i.kg : i.kg ? String(i.kg).replace('.', ',') : '' })); if (!n.itens.length) n.itens.push({ cod: '', kg: '' }); abrirCom('nota', { n, foto, falha });
     },
-    usarNota: v => { const n = R.notas[v]; abrirCom('nota', { n: { ...n, origem: 'XML' } }); }, notaMao: () => abrirCom('nota', { n: { origem: 'Digitada', forn: '', nota: '', vol: '', itens: [{ cod: '', kg: '' }] }, falha: 'Copie os dados da nota de papel.' }),
+    usarNota: v => { const n = R.notas[v], a = E.recebimentos.find(r => r.nota === n.nota && !r.erro); if (a) return ir('rec/' + a.id); if (n.feita) return B.aviso(JA, 9000); abrirCom('nota', { n: { ...n, origem: 'XML' } }); }, notaMao: () => abrirCom('nota', { n: { origem: 'Digitada', forn: '', nota: '', vol: '', itens: [{ cod: '', kg: '' }] }, falha: 'Copie os dados da nota de papel.' }),
     maisItem: () => { R.n.itens.push({ cod: '', kg: '' }); desenhar(); }, tirarItem: v => { R.n.itens.splice(v, 1); desenhar(); },
     async abrirNota() {
       const n = R.n, itens = n.origem === 'XML' ? n.itens : n.itens.filter(i => i.cod || i.kg).map(i => { const p = E.produtos.find(x => x.cod === i.cod) || {}; return { etq: p.etq || i.etq || '', ean: p.ean || i.ean || '', nome: p.nome || '', kg: B.num(i.kg), vals: i.vals || [], cod: i.cod }; });
       if (!String(n.nota || '').replace(/\D/g, '')) return B.aviso('Falta o número da nota.'); if (!String(n.forn || '').trim()) return B.aviso('Falta o nome do fornecedor.'); if (itens.some(i => !i.nome || !(i.kg > 0))) return B.aviso('Confira o corte e o peso de cada item.');
-      const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Nota', nota: String(n.nota).replace(/\D/g, '').replace(/^0+/, ''), forn: n.forn, chave: n.chave, vol: Number(n.vol) || 0, itens, origem: n.origem, foto: R.foto || '' }, id); trocar('rec/' + id);
+      const num = String(n.nota).replace(/\D/g, '').replace(/^0+/, ''), a = E.recebimentos.find(r => r.nota === num && !r.erro); if (a) { B.aviso('O recebimento desta nota já estava aberto.'); return trocar('rec/' + a.id); }
+      const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Nota', nota: num, forn: n.forn, chave: n.chave, vol: Number(n.vol) || 0, itens, origem: n.origem, foto: R.foto || '' }, id); trocar('rec/' + id);
     },
-    async freezerCaixas() { const r = E.recebimentos.find(x => x.tipo === 'Freezer'); if (r) return ir('rec/' + r.id); const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Freezer', itens: [], origem: 'Freezer' }, id); ir('rec/' + id); },
+    async freezerCaixas() { const r = E.recebimentos.find(x => x.tipo === 'Freezer' && !x.erro); if (r) return ir('rec/' + r.id); const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Freezer', itens: [], origem: 'Freezer' }, id); ir('rec/' + id); },
     fotoCaixa: fotografarCaixa, editarCaixa: () => { R.editar = true; desenhar(); },
     async okCaixa(id) {
       const c = R.c, r = E.recebimentos.find(x => x.id === id), falta = !c.codProd ? 'o corte' : !(c.kg > 0.5 && c.kg < 60) ? 'o peso' : !c.val ? 'a validade' : ''; if (falta) { R.editar = true; desenhar(); return B.aviso('Confira ' + falta + '.'); }
