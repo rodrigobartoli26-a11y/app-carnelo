@@ -55,7 +55,7 @@
     r.codProd = p ? p.cod : ''; if (!p) d.codProd = 1;
     r.kg = c.kg || o.kg || 0; if (!r.kg || (!c.kg && !o.kgOk) || (c.kg && o.kg && o.kgOk && Math.abs(c.kg - o.kg) > 0.0005)) d.kg = 1;
     const it = (itens || []).find(i => (c.etq && i.etq === c.etq) || (p && ((p.etq && i.etq === p.etq) || mesmoEan(i.ean, p.ean)))), vals = it ? (it.vals || []).filter(v => v.val) : [];
-    if (vals.length) { const v = vals.find(x => x.val === r.val); if (!r.val && vals.length === 1) { r.val = vals[0].val; r.fab = r.fab || vals[0].fab; } else if (!v) d.val = 1; else if (v.fab) r.fab = v.fab; } else if (r.val && !o.valOk) d.val = 1;
+    if (vals.length) { const v = vals.find(x => x.val === r.val); if (!r.val && vals.length === 1) { r.val = vals[0].val; r.fab = r.fab || vals[0].fab; } else if (!v) { d.val = 1; const c = vals.find(x => x.fab && x.fab === r.fab) || (vals.length === 1 && vals[0]), dif = c ? [...c.val].filter((k, i) => k !== r.val[i]).length : 9; if (dif === 1) { r.aviso = r.aviso || 'Li a validade ' + B.br(r.val) + ', mas na nota é ' + B.br(c.val) + '. Usei a da nota: confira na etiqueta.'; r.val = c.val; r.fab = c.fab || r.fab; } } else if (v.fab) r.fab = v.fab; } else if (r.val && !o.valOk) d.val = 1;
     if (!r.val || r.val < B.hoje()) d.val = 1; if (!r.lote) d.lote = 1;
     if (c.nums.length > 1) { r.aviso = 'Apareceram duas etiquetas na foto. Confira se é a caixa certa ou tire de novo.'; d.kg = d.codProd = 1; }
     if (itens && itens.length && p && !it) r.aviso = p.nome + ' não aparece nesta nota.';
