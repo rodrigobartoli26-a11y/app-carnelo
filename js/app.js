@@ -57,6 +57,7 @@
     inicio() {
       const h = B.hoje(), a = [], P = E.pedidos, dono = gestao();
       if (dono) P.filter(p => p.sit === 'Aguardando').forEach(p => a.push(al('tr', 'orc', `${p.cliente}: orçamento para aprovar.`, 'ir', 'aprovar/' + p.id)));
+      if (dono) CAD().forEach(c => a.push(al('tr', 'ed', `${c.ficha.fantasia || c.nome}: cliente novo para ${c.sit === 'Enviando' ? 'terminar de cadastrar' : 'conferir'}.`, 'ir', 'clientenovo/' + c.id)));
       P.filter(p => p.sit === 'Enviando').forEach(p => a.push(al('tr', 'al', `${p.cliente}: o envio ao e-Gestor não terminou.`, 'ir', dono ? 'aprovar/' + p.id : 'entregas')));
       P.filter(p => p.sit === 'Devolvido').forEach(p => a.push(al('ta', 'orc', `${p.cliente}: orçamento devolvido.`, 'ir', 'pedido/' + p.id)));
       P.filter(p => p.sit === 'Aprovado').forEach(p => a.push(al('tv', 'ok', `${p.cliente}: aprovado, já pode separar.`, 'ir', 'separar/' + p.id)));
@@ -74,6 +75,7 @@
         <div><span class="big n">${kg(soma(l))}</span><div class="k">livres para vender, em ${B.pl(l.length, 'caixa', 'caixas')}</div></div>
         ${l.map(c => item(c.prod, 'Vence ' + br(c.val) + (c.lote ? ', lote ' + c.lote : ''), prazo(c.val) + peso(c.kg))).join('') || (q ? '<p class="k">Nada encontrado.</p>' : '')}
         ${an.length ? sec('No freezer, ainda sem foto no app') + an.map(a => item(a.prod, 'Vence ' + br(a.val), prazo(a.val) + peso(a.kg))).join('') + `<button class="link" data-a="freezerCaixas">${ic('cam')}Fotografar essas caixas</button>` : ''}
+        ${E.teste ? bt('s', l.length ? 'Pôr mais caixas de teste' : 'Criar estoque de teste', 'estoqueTeste', '', 'cx') : ''}
         ${res.length ? sec('Reservado para clientes') + res.map(c => item(c.prod, cli(c) + ', vence ' + br(c.val), peso(c.kg))).join('') : ''}</main>`;
     },
     freezer() {
@@ -123,9 +125,21 @@
       const q = B.sem(R.q), dig = String(R.q || '').replace(/\D/g, ''), cs = E.clientes, ult = [...new Set(E.pedidos.slice().reverse().map(p => p.codCli))].map(c => cs.find(x => x.cod === c)).filter(Boolean).slice(0, 5);
       const ach = q ? cs.filter(c => B.sem([c.apelido, c.fantasia, c.nome].join(' ')).includes(q) || (dig.length >= 3 && (c.fones.replace(/\D/g, '').includes(dig) || c.doc.includes(dig)))) : [], ln = c => item(nomeCli(c), nomeCli(c) === c.nome ? c.fones : c.nome, ic('go', 22), 'cliente', c.cod);
       return head('Novo orçamento') + `<main class="m"><label class="sec" for="q">Para qual cliente?</label><div class="busca">${ic('bus')}<input class="in" id="q" data-r="q" data-vivo="1" autocomplete="off" placeholder="Apelido, nome ou telefone" value="${esc(R.q)}"></div>
-        ${q ? ach.map(ln).join('') || '<p class="k">Nenhum cliente encontrado.</p>' : (ult.length ? sec('Últimos clientes') + ult.map(ln).join('') : '') + sec('Todos') + cs.filter(c => !ult.includes(c)).sort((a, b) => nomeCli(a).localeCompare(nomeCli(b))).map(ln).join('')}</main><footer class="ft">${bt('s', 'Cliente novo: pedir cadastro', 'ir', 'clientenovo')}</footer>`;
+        ${q ? ach.map(ln).join('') || '<p class="k">Nenhum cliente encontrado.</p>' : (ult.length ? sec('Últimos clientes') + ult.map(ln).join('') : '') + sec('Todos') + cs.filter(c => !ult.includes(c)).sort((a, b) => nomeCli(a).localeCompare(nomeCli(b))).map(ln).join('')}</main><footer class="ft">${bt('s', 'Cliente novo', 'ir', 'clientenovo')}</footer>`;
     },
-    clientenovo() { return head('Cliente novo', 'orcamento') + `<main class="m"><p>O Rodrigo recebe estes dados por e-mail para cadastrar no e-Gestor.</p>${[['nome', 'Nome', 'text'], ['fone', 'Telefone', 'tel'], ['doc', 'CNPJ ou CPF', 'numeric'], ['obs', 'Endereço ou observação', 'text']].map(c => `<label class="sec" for="${c[0]}">${c[1]}</label><input class="in" id="${c[0]}" data-r="${c[0]}" inputmode="${c[2]}" value="${esc(R[c[0]])}">`).join('')}</main><footer class="ft">${bt('p', 'Pedir cadastro', 'pedirCadastro', '', 'go')}</footer>`; },
+    clientenovo(id) {
+      const reg = id && CAD().find(c => c.id === id), dono = gestao(); if (id && (!reg || !dono)) return trocar('');
+      if (!R.f) R.f = { ...{ doc: '', nome: '', fantasia: '', contato: '', fone: '', email: '', cep: '', rua: '', num: '', compl: '', bairro: '', cidade: '' }, ...(reg ? { ...reg.ficha, outra: !!(reg.ficha.e_rua || reg.ficha.e_cep) } : {}) };
+      const f = R.f, ln = l => `<div class="c linhas">${l.map(c => `<label class="r"><span>${c[1]}</span><input data-f="${c[0]}" id="f_${c[0]}" inputmode="${c[2] || 'text'}" autocomplete="off" maxlength="${c[0] === 'email' ? 100 : 60}" value="${esc(f[c[0]] || '')}"></label>`).join('')}</div>`;
+      const fim = p => [[p + 'cep', 'CEP', 'numeric'], [p + 'rua', 'Rua'], [p + 'num', 'Número'], [p + 'compl', 'Complem.'], [p + 'bairro', 'Bairro'], [p + 'cidade', 'Cidade']];
+      return head(id ? 'Conferir cliente novo' : 'Cliente novo', id ? '' : 'orcamento') + `<main class="m">${R.lendo ? esp(R.lendo) : id ? `<p class="k">${esc(reg.quem)} pediu em ${br(reg.em)}, ${esc(reg.em.slice(11))}. Confira e toque no botão para cadastrar.</p>` : `${bt('s', 'Foto ou print com os dados', 'fotoCliente', '', 'cam')}
+        <label class="sec" for="texto">Ou cole aqui tudo o que o cliente mandou</label><textarea class="in" id="texto" data-r="texto" rows="4" placeholder="Nome, CNPJ ou CPF, telefone, endereço, em qualquer ordem">${esc(R.texto || '')}</textarea>${bt('s', 'Preencher com o texto', 'lerTexto', '', 'ed')}`}
+        ${R.lido ? al('tv', 'ok', 'Preenchi o que encontrei. Confira antes de seguir.') : ''}${(R.avisos || []).map(t => al('ta', 'al', t)).join('')}
+        <h2 class="sec" id="ficha" style="scroll-margin-top:110px">Dados do cliente</h2>${ln([['doc', 'CNPJ/CPF'], ['nome', 'Nome'], ['fantasia', 'Fantasia'], ['contato', 'Contato'], ['fone', 'Telefone', 'tel'], ['email', 'E-mail', 'email']])}<button class="link" data-a="buscarCnpj">${ic('bus', 20)}Completar pelo CNPJ</button>
+        ${sec('Endereço da nota fiscal')}${ln(fim(''))}
+        ${f.outra ? sec('Endereço da entrega') + ln(fim('e_').concat([['e_ref', 'Procurar'], ['e_fone', 'Telefone', 'tel']])) + `<button class="link" data-a="mesmaEntrega">${ic('x', 20)}Entregar no mesmo endereço</button>` : `<button class="link" data-a="outraEntrega">${ic('map', 20)}Entregar em outro endereço</button>`}</main>
+        <footer class="ft col">${bt(dono ? 'g' : 'p', dono ? (E.teste ? 'OK, cadastrar (teste)' : 'OK, cadastrar no e-Gestor') : 'Mandar para o Rodrigo', 'pedirCadastro', id || '', dono ? 'ok' : 'go', R.lendo)}${id && reg.sit !== 'Enviando' ? bt('s', 'Recusar', 'recusarCadastro', id) : ''}</footer>`;
+    },
     pedido(id) {
       const velho = E.pedidos.find(p => p.id === id); if (id && !velho) return trocar('');
       if (velho && !R.sel) { R.cli = velho.codCli; R.sel = velho.caixas.map(c => c.id); } if (!R.cli) return trocar('orcamento'); R.sel = R.sel || [];
@@ -136,7 +150,7 @@
         ${sel.length ? sec('Itens do pedido') + sel.map(c => item(c.prod, '1 caixa, vence ' + br(c.val), peso(c.kg) + `<span style="color:var(--k)">${ic('x', 20)}</span>`, 'marcar', c.id)).join('') : ''}
         <label class="sec" for="prod">${sel.length ? 'Mais um corte' : 'Qual corte?'}</label><span class="sel"><select class="in" id="prod" data-a="prod"><option value="">Escolher corte</option>${E.produtos.map(p => { const n = disp.filter(c => c.codProd === p.cod).length; return `<option value="${p.cod}" ${n ? '' : 'disabled'} ${p.cod === R.prod ? 'selected' : ''}>${esc(p.nome)} (${n ? B.pl(n, 'caixa', 'caixas') : 'sem estoque'})</option>`; }).join('')}</select></span>
         ${cx.length ? sec('Quais caixas?') + cx.map((c, i) => item(kg(c.kg), 'Vence ' + br(c.val), i === 0 && cx.length > 1 ? tag('tv', 'Sai primeiro') : '', 'marcar', c.id, ck(R.sel.includes(c.id)))).join('') : ''}
-        ${!disp.length ? al('ta', 'cx', 'Nenhuma caixa livre no app. Fotografe as caixas em Receber carne.') : ''}<div class="r" style="margin-top:8px"><span class="x">Total: ${B.pl(sel.length, 'caixa', 'caixas')}</span><b class="n big">${kg(soma(sel))}</b></div></main>
+        ${!disp.length ? al('ta', 'cx', 'Nenhuma caixa livre no app. ' + (E.teste ? 'Crie um estoque de mentira para testar.' : 'Fotografe as caixas em Receber carne.')) + (E.teste ? bt('s', 'Criar estoque de teste', 'estoqueTeste', '', 'cx') : '') : ''}<div class="r" style="margin-top:8px"><span class="x">Total: ${B.pl(sel.length, 'caixa', 'caixas')}</span><b class="n big">${kg(soma(sel))}</b></div></main>
         <footer class="ft ${velho ? 'col' : ''}">${bt('p', 'Enviar para o Rodrigo', 'enviarPedido', id || '', 'go', !sel.length)}${velho ? bt('s', 'Cancelar o pedido', 'cancelar', id) : ''}</footer>`;
     },
     aprovar(id) {
@@ -195,6 +209,7 @@
     const resto = `${c.num ? `<div class="k">Caixa nº ${esc(c.num)}</div>` : ''}${nota}${duv.length ? al('ta', 'al', 'Compare com a etiqueta o que está marcado antes de dar OK.') : ''}`;
     return varias ? `<section class="c foco" id="cx${i}">${img}<div class="linhas" style="padding:0">${linhas}</div>${resto}<button class="link" data-a="tirarFicha" data-v="${i}">${ic('x', 20)}Tirar esta caixa</button></section>` : `<div id="cx0">${img}</div><div class="c linhas">${linhas}</div>${resto}`;
   }
+  const CAD = () => E.cadastros || [];
   const JA = 'Esta nota já foi lançada antes do app. Para cadastrar as caixas dela, use "Caixas que já estão no freezer".';
   const prodDoItem = i => E.produtos.find(p => (i.cod && p.cod === i.cod) || (i.etq && p.etq === i.etq) || (i.ean && p.ean && p.ean.slice(0, 12) === i.ean.slice(0, 12)));
 
@@ -213,6 +228,12 @@
     c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...p(e)); }; c.onpointermove = e => { if (!on) return; x.lineTo(...p(e)); x.stroke(); R.assinou = (R.assinou || 0) + 1; }; c.onpointerup = c.onpointercancel = () => { on = false; };
   }
   const sigFoto = () => { const c = document.getElementById('sig'), o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0); return o.toDataURL('image/png'); };
+  // Manda a foto ou o texto para o servidor e preenche a ficha. O que já estava escrito só muda se vier coisa nova.
+  async function lerCliente(d) {
+    const aqui = R; aqui.lendo = d.foto ? 'Lendo a foto' : 'Lendo os dados'; aqui.avisos = []; desenhar();
+    try { const r = await B.pedir('lerCliente', d, undefined, 90000); Object.keys(r.ficha).forEach(k => { if (r.ficha[k]) aqui.f[k] = r.ficha[k]; }); aqui.avisos = r.avisos; aqui.lido = r.achou > 0; if (aqui.lido) aqui.texto = ''; if (aqui.f.e_rua || aqui.f.e_cep) aqui.f.outra = true; } catch (e) { if (e.sessao) sair(true); aqui.avisos = [e.message]; }
+    aqui.lendo = ''; if (R === aqui) { desenhar(); const a = document.getElementById('ficha'); if (a && aqui.lido) a.scrollIntoView({ block: 'start' }); }
+  }
   const abrirCom = (h, r) => { R = { leva: r }; if (location.hash === '#/' + h) { tela = ''; desenhar(); } else ir(h); };
 
   // ---------------------------------------------------------------- toques
@@ -269,7 +290,20 @@
     marcar(v) { R.sel = R.sel.includes(v) ? R.sel.filter(x => x !== v) : R.sel.concat(v); desenhar(); },
     async enviarPedido(v, b) { if (await direto(b, 'pedido', { cliente: R.cli, caixas: R.sel, pedido: v || undefined }, 'pedido:' + R.cli + R.sel.join())) { B.aviso('Pedido enviado para o Rodrigo.'); ir('entregas'); atualizar(true); } else atualizar(true); },
     async cancelar(v, b) { if (!R.certeza) { R.certeza = 1; return B.aviso('Toque de novo para cancelar o pedido.'); } if (await direto(b, 'cancelar', { pedido: v })) { B.aviso('Pedido cancelado. As caixas voltaram ao estoque.'); ir(''); atualizar(true); } },
-    async pedirCadastro(v, b) { if (!(R.nome || '').trim()) return B.aviso('Falta o nome.'); if (await direto(b, 'clienteNovo', { nome: R.nome, fone: R.fone, doc: R.doc, obs: R.obs })) { B.aviso('Pedido de cadastro enviado.'); ir(''); } },
+    async fotoCliente() { const f = await Ler.camera('Dados do cliente', 'Cartão CNPJ, documento ou print da conversa', 'nota'); if (f) lerCliente({ foto: f }); },
+    lerTexto() { if (!(R.texto || '').trim()) return B.aviso('Cole os dados do cliente primeiro.'); lerCliente({ texto: R.texto }); },
+    buscarCnpj() { if ((R.f.doc || '').replace(/[^A-Za-z0-9]/g, '').length !== 14) return B.aviso('Digite o CNPJ inteiro para buscar.'); lerCliente({ texto: R.f.doc }); },
+    outraEntrega() { R.f.outra = true; desenhar(); }, mesmaEntrega() { Object.keys(R.f).filter(k => k.startsWith('e_')).forEach(k => { R.f[k] = ''; }); R.f.outra = false; desenhar(); },
+    async pedirCadastro(id, b) {
+      const f = R.f, dono = gestao(); if (!f.nome.trim()) return B.aviso('Falta o nome.');
+      if (dono) { const falta = [['doc', 'o CNPJ ou CPF'], ['cep', 'o CEP'], ['rua', 'a rua'], ['bairro', 'o bairro']].find(x => !f[x[0]].trim()); if (falta) return B.aviso('Falta ' + falta[1] + '.'); }
+      const chave = JSON.stringify(f); if (!id && R.cad && R.cad.chave === chave) id = R.cad.id; // a primeira parte já foi gravada
+      if (!id) { T['cad' + chave] = T['cad' + chave] || B.novoId(); const novo = T['cad' + chave]; if (!await direto(b, 'clienteNovo', { ficha: f }, 'cad' + chave)) return; id = novo; if (R.f === f) R.cad = { id, chave }; }
+      if (!dono) { B.aviso('Mandado para o Rodrigo conferir.'); ir(''); return atualizar(true); }
+      const r = await direto(b, 'clienteOk', { cadastro: id, ficha: f }, 'cliok' + id); await atualizar(true); if (r) { B.aviso(E.teste ? 'Cliente de teste cadastrado. Nada foi para o e-Gestor.' : 'Cliente cadastrado no e-Gestor.'); abrirCom('pedido', { cli: r.cod }); } else if (location.hash === '#/clientenovo') { R = { leva: { f, cad: R.cad } }; trocar('clientenovo/' + id); }
+    },
+    async recusarCadastro(id, b) { if (!R.certeza) { R.certeza = 1; return B.aviso('Toque de novo para recusar este cadastro.'); } if (await direto(b, 'clienteRecusar', { cadastro: id })) { B.aviso('Cadastro recusado.'); ir(''); atualizar(true); } },
+    async estoqueTeste(v, b) { const r = await direto(b, 'estoqueTeste', {}); if (r) { await atualizar(true); desenhar(); B.aviso(r.caixas ? r.caixas + ' caixas de teste no estoque.' : 'Estoque de teste pronto.'); } },
     async devolver(v, b) { if (!R.dev) { R.dev = 1; desenhar(); document.getElementById('mot').focus(); return; } if (!(R.motivo || '').trim()) return B.aviso('Escreva o motivo.'); if (await direto(b, 'devolver', { pedido: v, motivo: R.motivo })) { B.aviso('Devolvido para o Nicolas.'); ir(''); atualizar(true); } },
     async aprovar(v, b) {
       if (!R.venc) return B.aviso('Falta a data do vencimento.'); const p = E.pedidos.find(x => x.id === v), fr = (R.frete || '').trim() ? B.num(R.frete) : 0; if (isNaN(fr)) return B.aviso('Confira o frete.'); const total = B.r2(itensPed(p.caixas).reduce((s, i) => s + i.total, 0) + fr);
@@ -301,7 +335,7 @@
   app.addEventListener('input', e => {
     const t = e.target, d = t.dataset;
     if (d.r) { R[d.r] = t.value; if (d.vivo) desenhar(); }
-    if (d.n) R.n[d.n] = t.value; if (d.i) R.n.itens[d.i][d.c] = t.value;
+    if (d.f) { R.f[d.f] = t.value; if (/^(e_)?cep$/.test(d.f)) R.f[(d.f === 'cep' ? '' : 'e_') + 'ibge'] = ''; } if (d.n) R.n[d.n] = t.value; if (d.i) R.n.itens[d.i][d.c] = t.value;
     if (d.k) { const c = R.cs[d.b]; c[d.k] = d.k === 'kg' ? B.num(t.value) || 0 : t.value; delete c.duvida[d.k]; const s = t.closest('label').querySelector('.t'); if (s) s.remove(); if (d.k === 'codProd') c.aviso = ''; }
   });
   app.addEventListener('change', e => { if (e.target.dataset.a === 'prod') { R.prod = e.target.value; desenhar(); } });
