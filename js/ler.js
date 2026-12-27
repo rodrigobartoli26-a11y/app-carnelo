@@ -61,7 +61,18 @@
     if (itens && itens.length && p && !it) r.aviso = p.nome + ' não aparece nesta nota.';
     return r;
   }
-  async function nota(foto) { const c = interpretar(await codigos(foto)); return B.pedir('lerNota', { foto, chave: c.chave }, undefined, 90000); }
+  // Código de barras da nota (44 números). Se não ler de primeira, procura de novo por faixas ampliadas da metade de cima.
+  async function chave(foto) {
+    try {
+      const b = await blob(foto); let c = interpretar((await ler(b)).map(x => x.text)); if (c.chave || c.num) return c;
+      const img = await createImageBitmap(b), h = img.height * 0.22; for (const alvo of [3000, 4200]) for (const y0 of [0.08, 0, 0.2, 0.32]) { const k = Math.min(4, Math.max(1, alvo / img.width)), t = tela(img.width * k, h * k), g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, y0 * img.height, img.width, h, 0, 0, t.width, t.height); const n = interpretar((await ler(pontos(t), ['Code128'])).map(x => x.text)); if (n.chave) return n; }
+      return c;
+    } catch (e) { console.error(e); return interpretar([]); }
+  }
+  async function nota(foto) {
+    const c = await chave(foto); if (c.num && !c.chave) return { nota: { itens: [] }, origem: 'Foto', vazia: true, etiqueta: true, chegaram: ((await B.pedir('notas', {}, undefined, 90000)) || {}).notas.slice(0, 5) };
+    return B.pedir('lerNota', { foto, chave: c.chave }, undefined, 90000);
+  }
 
   // Câmera com moldura. Sem permissão ou sem câmera, usa a câmera normal do celular.
   function reduzir(fonte, w, h, max, marca) { const f = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * f); c.height = Math.round(h * f); const x = c.getContext('2d'); x.drawImage(fonte, 0, 0, c.width, c.height); if (marca) carimbar(x, c.width, c.height, marca()); return c.toDataURL('image/jpeg', 0.85); }
@@ -76,21 +87,21 @@
   }
   // Com "marca", a foto só pode ser tirada na hora (sem galeria) e sai com data e hora.
   function camera(titulo, dica, tipo, marca) {
-    const max = marca ? 1600 : tipo === 'nota' ? 2400 : tipo === 'caixa' ? 4000 : 2000; // a foto das caixas vai grande para o app achar cada etiqueta
+    const max = marca ? 1600 : tipo === 'nota' ? 3200 : tipo === 'caixa' ? 4000 : 2000; // a foto das caixas vai grande para o app achar cada etiqueta
     return new Promise(ok => {
       const e = document.createElement('div'); let fluxo, vivo = true; e.className = 'cam'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', titulo);
       e.innerHTML = `<div class="r"><button class="volta" aria-label="Fechar">${B.ic('x', 28)}</button><b class="x" style="font-size:19px">${B.esc(titulo)}</b></div><div class="vis"><video playsinline muted autoplay></video>${tipo === 'livre' ? '' : `<div class="mold nota"></div>`}</div><p>${B.esc(dica)}</p><button class="disp" aria-label="Tirar foto"></button><div class="r outras">${marca ? '' : `<button class="link gal">${B.ic('img')}Galeria</button>`}<button class="link cel">${B.ic('cam')}Câmera do celular</button></div>`;
       const fim = v => { if (!vivo) return; vivo = false; if (fluxo) fluxo.getTracks().forEach(t => t.stop()); removeEventListener('popstate', sai); e.remove(); ok(v); }, sai = () => fim(null), v = e.querySelector('video');
       e.querySelector('.volta').onclick = sai; addEventListener('popstate', sai); const arq = g => async () => { const f = await doArquivo(max, g, marca); if (f) fim(f); }; if (!marca) e.querySelector('.gal').onclick = arq(true); e.querySelector('.cel').onclick = arq(false);
       e.querySelector('.disp').onclick = async k => { if (!v.videoWidth) return e.querySelector('.cel').click(); k.currentTarget.disabled = true;
-        if (tipo === 'caixa' && window.ImageCapture) { // foto na resolução cheia da câmera; se demorar, usa a imagem da tela
+        if ((tipo === 'caixa' || tipo === 'nota') && window.ImageCapture) { // foto na resolução cheia da câmera; se demorar, usa a imagem da tela
           try { const f = await Promise.race([new ImageCapture(fluxo.getVideoTracks()[0]).takePhoto(), new Promise((o, no) => setTimeout(() => no(new Error('demorou')), 4000))]), i = await createImageBitmap(f, { imageOrientation: 'from-image' }); if (i.width * i.height > v.videoWidth * v.videoHeight) return fim(reduzir(i, i.width, i.height, max)); } catch (x) { console.warn(x); }
         }
         fim(reduzir(v, v.videoWidth, v.videoHeight, max, marca)); };
       document.body.append(e); const av = document.getElementById('aviso'); if (av) av.hidden = true; // o aviso não pode cobrir o botão da foto
-      (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: tipo === 'caixa' ? 3840 : 2560 }, height: { ideal: tipo === 'caixa' ? 2160 : 1440 } } }) : Promise.reject())
+      (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: tipo === 'caixa' || tipo === 'nota' ? 3840 : 2560 }, height: { ideal: tipo === 'caixa' || tipo === 'nota' ? 2160 : 1440 } } }) : Promise.reject())
         .then(s => { if (!vivo) return s.getTracks().forEach(t => t.stop()); fluxo = s; v.srcObject = s; }).catch(() => { const p = e.querySelector('p'); p.textContent = 'Não consegui abrir a câmera aqui. Toque em "Câmera do celular"' + (marca ? '.' : ' ou escolha uma foto da galeria.'); });
     });
   }
-  window.Ler = { separar, etiquetas, nota, camera, codigos, interpretar, juntar };
+  window.Ler = { separar, etiquetas, nota, chave, camera, codigos, interpretar, juntar };
 })();
