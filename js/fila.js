@@ -23,6 +23,7 @@
           }
         }
       } finally { Fila.enviando = false; await Fila.carregar(); if (foi || parados.length) document.dispatchEvent(new Event('enviado')); }
+      if (foi && Fila.itens.some(r => !preso(r))) Fila.enviar(); // chegou mais coisa enquanto enviava
     },
     barra() {
       const e = document.getElementById('fila'), n = Fila.itens.length, p = Fila.itens.filter(preso).length; e.hidden = !n; e.classList.toggle('ruim', !!p);

@@ -59,3 +59,4 @@ select{appearance:none;-webkit-appearance:none;pointer-events:none;text-overflow
 .folha li button{width:100%;min-height:58px;border:0;border-bottom:1px solid #e5dfda;background:none;padding:10px 18px;display:flex;align-items:center;gap:12px;text-align:left;font-size:18px;font-weight:700}.folha li button:disabled{color:var(--k);font-weight:500;cursor:default}.folha li .on{color:var(--v);background:var(--f)}
 .outras .link{flex:1;font-size:15.5px}
 .outras{gap:4px}.outras .cel{flex:1.7}
+.fx{margin-top:10px}.foto.tira{max-height:170px}section.c>.al{margin-top:10px}section.c>.k{margin-top:4px}

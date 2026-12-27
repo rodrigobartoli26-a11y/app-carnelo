@@ -112,15 +112,12 @@
         <footer class="ft col">${bt(tudo && r.caixas.length ? 's' : 'p', r.caixas.length ? 'Fotografar outra caixa' : 'Fotografar a primeira caixa', 'fotoCaixa', id, 'cam')}${r.caixas.length ? bt(tudo || r.tipo !== 'Nota' ? 'g' : 's', tudo || r.tipo !== 'Nota' ? 'Fechar recebimento' : 'Fechar assim e avisar o Rodrigo', 'fecharRec', id, 'ok') : ''}</footer>`;
     },
     caixa(id) {
-      const r = E.recebimentos.find(x => x.id === id), c = R.c; if (!r) return trocar('receber'); if (!R.foto) return trocar('rec/' + id);
-      if (!c) return head('Lendo a etiqueta', 'rec/' + id) + `<main class="m"><img class="foto" src="${R.foto}" alt="Foto da etiqueta">${esp('Lendo a etiqueta')}</main>`;
-      const p = E.produtos.find(x => x.cod === c.codProd), ed = R.editar, cf = k => c.duvida[k] ? tag('ta', 'Confira') : '';
-      const ln = (k, nome, val, campo) => `<label class="r"><span>${nome}</span>${ed ? campo : `<span class="val">${val ? esc(val) : 'Não deu para ler'}</span>`}${cf(k)}</label>`;
-      return head('Confira a caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'rec/' + id) + `<main class="m"><img class="foto" src="${R.foto}" alt="Foto da etiqueta">
-        <div class="c linhas">${ln('codProd', 'Corte', p && p.nome, `<select data-k="codProd" aria-label="Corte"><option value="">Escolher</option>${E.produtos.map(x => `<option value="${x.cod}" ${x.cod === c.codProd ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`)}${ln('kg', 'Peso líquido', c.kg && kg(c.kg), `<input data-k="kg" inputmode="decimal" value="${c.kg ? String(c.kg.toFixed ? c.kg.toFixed(3) : c.kg).replace('.', ',') : ''}" placeholder="0,000">`)}
-        ${ln('val', 'Validade', br(c.val), `<input data-k="val" type="date" value="${esc(c.val)}">`)}${ln('lote', 'Lote', c.lote, `<input data-k="lote" inputmode="numeric" value="${esc(c.lote)}">`)}${ln('fab', 'Produção', br(c.fab), `<input data-k="fab" type="date" value="${esc(c.fab)}">`)}</div>
-        ${c.num ? `<div class="k">Caixa nº ${esc(c.num)}</div>` : ''}${c.aviso ? al('ta', 'al', c.aviso) : ''}${Object.keys(c.duvida).length ? al('ta', 'al', 'Compare com a etiqueta o que está marcado antes de dar OK.') : ''}<button class="link" data-a="fotoCaixa" data-v="${id}">${ic('cam')}Tirar outra foto</button></main>
-        <footer class="ft">${ed ? '' : bt('s', 'Editar', 'editarCaixa', '', 'ed')}${bt('g', 'OK', 'okCaixa', id, 'ok')}</footer>`;
+      const r = E.recebimentos.find(x => x.id === id), cs = R.cs; if (!r) return trocar('receber'); if (!R.foto) return trocar('rec/' + id);
+      if (!cs) return head('Lendo a foto', 'rec/' + id) + `<main class="m"><img class="foto" src="${R.foto}" alt="Foto das etiquetas">${esp(R.achou ? 'Achei ' + R.achou + ' etiquetas. Lendo todas' : 'Procurando as etiquetas')}</main>`;
+      const varias = cs.length > 1, novas = cs.filter(c => !c.ja).length;
+      return head(varias ? 'Confira as ' + cs.length + ' caixas' : 'Confira a caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'rec/' + id) + `<main class="m">${varias ? `<p class="k">Achei ${cs.length} etiquetas nesta foto. Se faltou alguma, dê OK nestas e fotografe a outra depois.</p>` : ''}${cs.map((c, i) => ficha(c, i, varias)).join('')}
+        <button class="link" data-a="fotoCaixa" data-v="${id}">${ic('cam')}Tirar outra foto</button></main>
+        <footer class="ft">${varias || cs[0].editar || cs[0].ja ? '' : bt('s', 'Editar', 'editarCaixa', 0, 'ed')}${novas ? bt('g', novas > 1 ? 'OK, guardar ' + novas + ' caixas' : 'OK', 'okCaixa', id, 'ok') : bt('p', 'Fotografar outra caixa', 'fotoCaixa', id, 'cam')}</footer>`;
     },
     orcamento() {
       const q = B.sem(R.q), dig = String(R.q || '').replace(/\D/g, ''), cs = E.clientes, ult = [...new Set(E.pedidos.slice().reverse().map(p => p.codCli))].map(c => cs.find(x => x.cod === c)).filter(Boolean).slice(0, 5);
@@ -186,6 +183,18 @@
       return head('Registros não aceitos') + `<main class="m">${l.map(r => `<div class="c"><b>${N[r.acao] || r.acao}</b><p class="k">${esc(r.erro)}</p><div class="r" style="margin-top:10px">${bt('s', 'Tentar de novo', 'filaDeNovo', r.n)}${bt('s', R.certeza === r.n ? 'Apagar mesmo' : 'Apagar', 'filaApagar', r.n)}</div></div>`).join('')}</main>`;
     }
   };
+  // Uma etiqueta lida. Com várias na mesma foto, mostra o resumo; só abre os campos quando falta algo ou a pessoa toca em Editar.
+  function ficha(c, i, varias) {
+    const p = E.produtos.find(x => x.cod === c.codProd), ed = c.editar, cf = k => c.duvida[k] ? tag('ta', 'Confira') : '', img = `<img class="foto ${varias ? 'tira' : ''}" src="${c.foto}" alt="Foto da etiqueta ${i + 1}">`;
+    if (c.ja) return `<section class="c">${img}<div class="fx">${al('tc', 'ok', 'A caixa nº ' + c.num + ' já foi fotografada. Não vou guardar de novo.')}</div></section>`;
+    const NOME = { codProd: 'corte', kg: 'peso', val: 'validade', lote: 'lote' }, duv = Object.keys(c.duvida).map(k => NOME[k]).filter(Boolean), nota = c.aviso ? al('ta', 'al', c.aviso) : '';
+    if (varias && !ed) return `<section class="c" id="cx${i}">${img}<div class="r fx"><b class="x" style="font-size:18px">${esc(p.nome)}</b><b class="n" style="font-size:18px">${kg(c.kg)}</b></div><div class="k">Vence ${br(c.val)}${c.lote ? ', lote ' + esc(c.lote) : ', sem lote'}</div>${duv.length ? al('ta', 'al', 'Confira na foto: ' + duv.join(', ') + '.') : ''}${nota}<div class="r"><button class="link x" data-a="editarCaixa" data-v="${i}">${ic('ed', 20)}Editar</button><button class="link" data-a="tirarFicha" data-v="${i}">${ic('x', 20)}Tirar</button></div></section>`;
+    const ln = (k, nome, val, campo) => `<label class="r"><span>${nome}</span>${ed ? campo : `<span class="val">${val ? esc(val) : 'Não deu para ler'}</span>`}${cf(k)}</label>`, at = k => `data-k="${k}" data-b="${i}"`;
+    const linhas = ln('codProd', 'Corte', p && p.nome, `<select ${at('codProd')} aria-label="Corte"><option value="">Escolher</option>${E.produtos.map(x => `<option value="${x.cod}" ${x.cod === c.codProd ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>`) + ln('kg', 'Peso líquido', c.kg && kg(c.kg), `<input ${at('kg')} inputmode="decimal" value="${c.kg ? String(c.kg.toFixed ? c.kg.toFixed(3) : c.kg).replace('.', ',') : ''}" placeholder="0,000">`)
+      + ln('val', 'Validade', br(c.val), `<input ${at('val')} type="date" value="${esc(c.val)}">`) + ln('lote', 'Lote', c.lote, `<input ${at('lote')} inputmode="numeric" value="${esc(c.lote)}">`) + ln('fab', 'Produção', br(c.fab), `<input ${at('fab')} type="date" value="${esc(c.fab)}">`);
+    const resto = `${c.num ? `<div class="k">Caixa nº ${esc(c.num)}</div>` : ''}${nota}${duv.length ? al('ta', 'al', 'Compare com a etiqueta o que está marcado antes de dar OK.') : ''}`;
+    return varias ? `<section class="c foco" id="cx${i}">${img}<div class="linhas" style="padding:0">${linhas}</div>${resto}<button class="link" data-a="tirarFicha" data-v="${i}">${ic('x', 20)}Tirar esta caixa</button></section>` : `<div id="cx0">${img}</div><div class="c linhas">${linhas}</div>${resto}`;
+  }
   const JA = 'Esta nota já foi lançada antes do app. Para cadastrar as caixas dela, use "Caixas que já estão no freezer".';
   const prodDoItem = i => E.produtos.find(p => (i.cod && p.cod === i.cod) || (i.etq && p.etq === i.etq) || (i.ean && p.ean && p.ean.slice(0, 12) === i.ean.slice(0, 12)));
 
@@ -208,10 +217,12 @@
 
   // ---------------------------------------------------------------- toques
   async function fotografarCaixa(id) {
-    const r = E.recebimentos.find(x => x.id === id), foto = await Ler.camera('Caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'Encaixe a etiqueta inteira na moldura', 'caixa'); if (!foto) return;
+    const r = E.recebimentos.find(x => x.id === id), foto = await Ler.camera('Caixa ' + (r.caixas.length + 1) + (r.vol ? ' de ' + r.vol : ''), 'Até 3 caixas empilhadas por foto, com as etiquetas inteiras', 'caixa'); if (!foto) return;
     const alvo = { foto }; if (location.hash === '#/caixa/' + id) { R = alvo; desenhar(); } else { R = { leva: alvo }; if (location.hash.startsWith('#/rec/')) ir('caixa/' + id); else trocar('caixa/' + id); }
-    const c = await Ler.etiqueta(foto, E, r.itens); alvo.c = c; alvo.editar = !c.codProd || !c.kg || !c.val; if (R === alvo) desenhar();
+    const cs = await Ler.etiquetas(foto, E, r.itens, n => { alvo.achou = n; if (R === alvo) desenhar(); });
+    cs.forEach(c => { c.ja = jaTem(id, c); c.editar = !c.codProd || !c.kg || !c.val; }); alvo.cs = cs; if (R === alvo) desenhar();
   }
+  const jaTem = (id, c) => !!c.num && E.caixas.concat((E.recebimentos.find(x => x.id === id) || { caixas: [] }).caixas).some(x => x.num === c.num);
   const A = {
     ir: v => ir(v), recarregar: () => { R = {}; desenhar(); }, atualizar: () => { atualizar(); desenhar(); }, sair: () => { if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar de pessoa.'); sair(); },
     quem: v => { R = { nomes: R.nomes, nome: v }; desenhar(); }, ativar: () => { R.ativar = !R.ativar; desenhar(); },
@@ -237,12 +248,18 @@
       const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Nota', nota: num, forn: n.forn, chave: n.chave, vol: Number(n.vol) || 0, itens, origem: n.origem, foto: R.foto || '' }, id); trocar('rec/' + id);
     },
     async freezerCaixas() { const r = E.recebimentos.find(x => x.tipo === 'Freezer' && !x.erro); if (r) return ir('rec/' + r.id); const id = B.novoId(); await Fila.por('recebimento', { tipo: 'Freezer', itens: [], origem: 'Freezer' }, id); ir('rec/' + id); },
-    fotoCaixa: fotografarCaixa, editarCaixa: () => { R.editar = true; desenhar(); },
+    fotoCaixa: fotografarCaixa, editarCaixa: v => { R.cs[v].editar = true; desenhar(); }, tirarFicha: v => { R.cs.splice(v, 1); if (R.cs.length) desenhar(); else history.back(); },
     async okCaixa(id) {
-      const c = R.c, r = E.recebimentos.find(x => x.id === id), falta = !c.codProd ? 'o corte' : !(c.kg > 0.5 && c.kg < 60) ? 'o peso' : !c.val ? 'a validade' : ''; if (falta) { R.editar = true; desenhar(); return B.aviso('Confira ' + falta + '.'); }
-      if (c.val < B.hoje()) return B.aviso('Essa caixa está vencida. Separe e avise o Rodrigo.', 8000); if (c.num && E.caixas.concat(r.caixas).some(x => x.num === c.num)) return B.aviso('Essa caixa já foi fotografada.', 8000); if (!c.lote && !R.semLote) { R.semLote = R.editar = true; desenhar(); return B.aviso('Escreva o lote da etiqueta. Se ele não aparece, toque em OK de novo.', 8000); }
-      if (R.salvando) return; R.salvando = 1;
-      await Fila.por('caixa', { rec: id, codProd: c.codProd, kg: B.r3(c.kg), val: c.val, fab: c.fab, lote: c.lote, num: c.num, etq: c.etq, foto: R.foto }); B.aviso('Caixa guardada.', 2500); const n = r.caixas.length + 1; trocar('rec/' + id); if (r.vol && n < r.vol) fotografarCaixa(id);
+      const r = E.recebimentos.find(x => x.id === id), cs = R.cs, varias = cs.length > 1; if (R.salvando) return; cs.forEach(c => { c.ja = jaTem(id, c); });
+      const para = (i, t) => { cs[i].editar = true; desenhar(); const e = document.getElementById('cx' + i); if (varias && e) e.scrollIntoView({ block: 'start' }); B.aviso(t, 8000); };
+      for (let i = 0; i < cs.length; i++) {
+        const c = cs[i], falta = !c.codProd ? 'o corte' : !(c.kg > 0.5 && c.kg < 60) ? 'o peso' : !c.val ? 'a validade' : ''; if (c.ja) continue;
+        if (falta) return para(i, 'Confira ' + falta + (varias ? ' da caixa ' + (i + 1) : '') + '.'); if (c.val < B.hoje()) return para(i, 'Essa caixa está vencida. Separe e avise o Rodrigo.');
+        if (!c.lote && !c.semLote) { c.semLote = true; return para(i, 'Escreva o lote da etiqueta. Se ele não aparece, toque em OK de novo.'); }
+      }
+      const novas = cs.filter(c => !c.ja); if (!novas.length) return desenhar(); R.salvando = 1; const n = r.caixas.length + novas.length;
+      for (const c of novas) await Fila.por('caixa', { rec: id, codProd: c.codProd, kg: B.r3(c.kg), val: c.val, fab: c.fab, lote: c.lote, num: c.num, etq: c.etq, foto: c.foto });
+      B.aviso(novas.length > 1 ? novas.length + ' caixas guardadas.' : 'Caixa guardada.', 2500); trocar('rec/' + id); if (r.vol && n < r.vol) fotografarCaixa(id);
     },
     async tirarCaixa(v) { if (R.tirar !== v) { R.tirar = v; return B.aviso('Toque de novo para tirar essa caixa da lista.'); } const f = Fila.itens.find(x => x.acao === 'caixa' && x.id === v); if (f && !Fila.enviando) await Fila.tirar(f.n); else await Fila.por('caixaApagar', { caixa: v }); },
     async fecharRec(id) { const r = E.recebimentos.find(x => x.id === id), t = B.num(R.temp); if (r.tipo === 'Nota') { if (R.emb === undefined) return B.aviso('Marque se as embalagens estão inteiras.'); if (isNaN(t)) return B.aviso('Falta a temperatura da carne na chegada.'); }
@@ -267,10 +284,12 @@
     },
     async nf(v, b) { if (await direto(b, 'notaEmitida', { pedido: v })) { await atualizar(true); desenhar(); } },
     async fotoSeparar(id) {
-      const foto = await Ler.camera('Conferir a caixa', 'Encaixe a etiqueta inteira na moldura', 'caixa'); if (!foto) return; R.erro = ''; R.lendo = 'Conferindo a etiqueta'; desenhar(); const aqui = R, c = Ler.interpretar(await Ler.codigos(foto)), p = E.pedidos.find(x => x.id === id), prod = E.produtos.find(x => c.etq && x.etq === c.etq); aqui.lendo = ''; if (R !== aqui) return;
-      const f = p.caixas.filter(x => !x.conf), ok = c.num ? f.find(x => x.num === c.num) || f.find(x => !x.num && prod && x.codProd === prod.cod && c.kg && Math.abs(x.kg - c.kg) < 0.0005) : null;
-      if (ok) { B.aviso('Etiqueta confere.', 2500); await Fila.por('separar', { pedido: id, caixa: ok.id }); }
-      else { R.erro = !c.num ? 'Não consegui ler o QR Code da etiqueta. Chegue mais perto e tente de novo.' : p.caixas.some(x => x.conf && x.num === c.num) ? 'Essa caixa já foi conferida.' : 'Caixa errada: a nº ' + c.num + (prod ? ' é ' + prod.nome + ' e' : '') + ' não é deste pedido.'; desenhar(); }
+      const foto = await Ler.camera('Conferir as caixas', 'Pode fotografar até 3 caixas empilhadas', 'caixa'); if (!foto) return; R.erro = ''; R.lendo = 'Conferindo as etiquetas'; desenhar(); const aqui = R; let ls = []; try { ls = (await Ler.separar(foto)).map(x => Ler.interpretar(x.codigos)); } catch (e) { console.error(e); } aqui.lendo = ''; if (R !== aqui) return;
+      const p = E.pedidos.find(x => x.id === id), f = p.caixas.filter(x => !x.conf), certas = [], ruins = [];
+      ls.filter(c => c.num).forEach(c => { const prod = E.produtos.find(x => c.etq && x.etq === c.etq), k = f.find(x => x.num === c.num) || f.find(x => !x.num && !certas.includes(x) && prod && x.codProd === prod.cod && c.kg && Math.abs(x.kg - c.kg) < 0.0005);
+        if (k) certas.push(k); else ruins.push(p.caixas.some(x => x.conf && x.num === c.num) ? 'A caixa nº ' + c.num + ' já foi conferida.' : 'Caixa errada: a nº ' + c.num + (prod ? ' é ' + prod.nome + ' e' : '') + ' não é deste pedido.'); });
+      R.erro = ruins.join(' ') || (certas.length ? '' : 'Não consegui ler o QR Code da etiqueta. Chegue mais perto e tente de novo.'); if (certas.length) B.aviso(certas.length > 1 ? certas.length + ' etiquetas conferem.' : 'Etiqueta confere.', 2500);
+      for (const k of certas) await Fila.por('separar', { pedido: id, caixa: k.id }); desenhar();
     },
     mao: () => { R.mao = 1; desenhar(); }, async confereMao(v) { const p = E.pedidos.find(x => x.caixas.some(c => c.id === v)); await Fila.por('separar', { pedido: p.id, caixa: v }); },
     limparSig: () => { R.assinou = 0; desenhar(); }, async fotoComp() { const f = await Ler.camera('Comprovante', 'Enquadre a assinatura ou a caixa entregue', 'livre'); if (f) { R.foto = f; desenhar(); } },
@@ -283,7 +302,7 @@
     const t = e.target, d = t.dataset;
     if (d.r) { R[d.r] = t.value; if (d.vivo) desenhar(); }
     if (d.n) R.n[d.n] = t.value; if (d.i) R.n.itens[d.i][d.c] = t.value;
-    if (d.k) { R.c[d.k] = d.k === 'kg' ? B.num(t.value) || 0 : t.value; delete R.c.duvida[d.k]; const s = t.closest('label').querySelector('.t'); if (s) s.remove(); if (d.k === 'codProd') R.c.aviso = ''; }
+    if (d.k) { const c = R.cs[d.b]; c[d.k] = d.k === 'kg' ? B.num(t.value) || 0 : t.value; delete c.duvida[d.k]; const s = t.closest('label').querySelector('.t'); if (s) s.remove(); if (d.k === 'codProd') c.aviso = ''; }
   });
   app.addEventListener('change', e => { if (e.target.dataset.a === 'prod') { R.prod = e.target.value; desenhar(); } });
   addEventListener('hashchange', () => { desenhar(); if (['', '#/', '#/entregas', '#/estoque'].includes(location.hash)) atualizar(true); });
