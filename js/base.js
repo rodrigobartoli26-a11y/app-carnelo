@@ -35,6 +35,8 @@
       const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 60000); let j;
       try { const r = await fetch(CONFIG.SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ acao, dados: dados || {}, id, teste: teste === undefined ? !!B.teste : !!teste, token: B.guarda('token') || '', como: B.guarda('como') || undefined, comEstado: comEstado || undefined }), signal: c.signal }); j = await r.json(); }
       catch (e) { throw Object.assign(new Error(navigator.onLine ? 'O servidor não respondeu. Tente de novo.' : 'Sem internet agora.'), { rede: true, demorou: c.signal.aborted }); } finally { clearTimeout(t); }
+      // De vez em quando o Google troca o envio por uma visita simples e responde só "app no ar". Isso não é resposta: nada foi gravado, então tenta de novo.
+      if (!j || typeof j !== 'object' || j.app) throw Object.assign(new Error('O servidor não respondeu. Tente de novo.'), { rede: true });
       if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j); return j;
     }
   };
