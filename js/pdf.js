@@ -1,7 +1,8 @@
 // PDF do orçamento e do pedido no padrão da Carnelo (o mesmo do orçamento 7), feito no próprio celular. Medidas em px de uma folha A4 de 794 x 1123.
 (function () {
-  const script = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('Não consegui montar o PDF.')); document.head.append(s); });
-  const b64 = async u => { const a = new Uint8Array(await (await fetch(u)).arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); };
+  const RAIZ = /\/entrega\/$/.test(location.pathname.replace(/index\.html$/, '')) ? '../' : ''; // a tela do entregador fica uma pasta abaixo
+  const script = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = RAIZ + u; s.onload = ok; s.onerror = () => no(new Error('Não consegui montar o PDF.')); document.head.append(s); });
+  const b64 = async u => { const a = new Uint8Array(await (await fetch(RAIZ + u)).arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); };
   const doc = x => x.length === 14 ? `CNPJ ${x.slice(0, 2)}.${x.slice(2, 5)}.${x.slice(5, 8)}/${x.slice(8, 12)}-${x.slice(12)}` : x.length === 11 ? `CPF ${x.slice(0, 3)}.${x.slice(3, 6)}.${x.slice(6, 9)}-${x.slice(9)}` : '';
   const cep = x => { const n = String(x).replace(/\D/g, ''); return n ? ', CEP ' + n.padStart(8, '0').replace(/(\d{5})(\d{3})/, '$1-$2') : ''; };
   const fone = x => { const n = String(x).replace(/\D/g, ''); return n.length === 10 || n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, -4)}-${n.slice(-4)}` : String(x); };

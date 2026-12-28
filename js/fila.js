@@ -16,7 +16,7 @@
         for (const r of Fila.itens.slice()) {
           // O que não foi aceito fica guardado e não segura os outros, só o que depende dele.
           if (r.recusado || parados.some(id => JSON.stringify(r.dados).includes('"' + id + '"'))) { parados.push(r.id); continue; }
-          try { await B.pedir(r.acao, r.dados, r.id, 90000, !!r.teste); await tx('readwrite', s => s.delete(r.n)); Fila.enviados.push(r); Fila.itens = Fila.itens.filter(x => x.n !== r.n); Fila.erro = ''; foi++; Fila.barra(); }
+          try { const v = await B.pedir(r.acao, r.dados, r.id, 90000, !!r.teste); if (v.repetida) B.aviso('A caixa nº ' + v.repetida + ' já estava gravada. Não contei de novo.', 8000); await tx('readwrite', s => s.delete(r.n)); Fila.enviados.push(r); Fila.itens = Fila.itens.filter(x => x.n !== r.n); Fila.erro = ''; foi++; Fila.barra(); }
           catch (e) {
             Fila.erro = e.message; if (e.rede || e.sessao) break;
             r.erro = e.message; r.recusado = !!e.recusado; r.tentativas++; await tx('readwrite', s => s.put(r)); if (!preso(r)) break; parados.push(r.id);
