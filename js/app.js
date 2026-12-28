@@ -720,7 +720,12 @@ const opc = (t, d, a, v, i) => item(t, d, ic('go', 22), a, v, `<span style="colo
     rotaMove(v) { const [i, d] = v.split('|').map(Number), o = R.ordem; [o[i], o[i + d]] = [o[i + d], o[i]]; R.trechos = []; R.achou = false; R.mexeu = 1; desenhar(); },
     async rotaCriar(v, b) { if (!(R.entregador || '').trim()) return B.aviso('Escreva o nome do entregador.'); const r = await direto(b, 'rotaCriar', { pedidos: R.ordem, entregador: R.entregador, dia: R.dia || B.hoje() }); if (!r) return; if (!r.senha) { await atualizar(true); B.aviso('A rota já estava criada. Gere outra senha para mandar.'); return trocar('entregas'); } if (!(E.rotas || []).some(x => x.id === r.rota)) await atualizar(true); R = { leva: { senha: r.senha } }; trocar('rota/' + r.rota); },
     async rotaSenha(id, b) { const r = await direto(b, 'rotaSenha', { rota: id }); if (r && r.senha) { R.senha = r.senha; desenhar(); scrollTo(0, 0); } else if (r) B.aviso('Toque de novo para gerar a senha.'); },
-    rotaZap(id) { open('https://wa.me/?text=' + encodeURIComponent(msgRota(E.rotas.find(x => x.id === id))), '_blank', 'noopener'); }, async rotaCopiar(id) { B.aviso(await copiar(msgRota(E.rotas.find(x => x.id === id))) ? 'Copiado. Cole na conversa do entregador.' : 'Não consegui copiar.'); },
+    // Abre a lista de aplicativos do celular: quem tem dois WhatsApp escolhe qual. Sem essa lista (computador), vai para o WhatsApp direto.
+    async rotaZap(id) {
+      const text = msgRota(E.rotas.find(x => x.id === id)), direto_ = () => open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+      if (!navigator.share) return direto_(); try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') direto_(); }
+    },
+    async rotaCopiar(id) { B.aviso(await copiar(msgRota(E.rotas.find(x => x.id === id))) ? 'Copiado. Cole na conversa do entregador.' : 'Não consegui copiar.'); },
     async rotaEncerrar(id, b) { if (!R.certeza) { R.certeza = 1; return desenhar(); } if (await direto(b, 'rotaEncerrar', { rota: id })) { B.aviso('Rota encerrada. O link não abre mais.'); trocar('entregas'); } },
     limparSig: () => { R.assinou = 0; desenhar(); }, async fotoComp() { const f = await Ler.camera('Comprovante', 'Enquadre a assinatura ou a caixa entregue', 'livre'); if (f) { R.foto = f; desenhar(); } },
     async confirmarEntrega(id) { if (!(R.recebeu || '').trim()) return B.aviso('Escreva o nome de quem recebeu.'); if (!R.foto && !(R.assinou > 5)) return B.aviso('Falta a assinatura ou a foto.'); const t = B.num(R.temp), foto = R.foto || sigFoto(); if (R.salvando) return; R.salvando = 1;
