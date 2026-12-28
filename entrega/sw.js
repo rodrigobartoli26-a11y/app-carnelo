@@ -1,5 +1,5 @@
 // Guarda só a tela do entregador, para ela abrir de novo na rua mesmo com sinal fraco. Com internet, sempre pega a versão mais nova.
-const VERSAO = 'entrega-v1.14.3';
+const VERSAO = 'entrega-v1.15.0';
 const ARQUIVOS = ['./', 'entrega.js', '../css/app.css', '../js/config.js', '../js/base.js', '../js/ler.js', '../icons/logo.png', '../icons/emblema.png', '../icons/icone-192.png', '../fonts/m500.woff2', '../fonts/m700.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('entrega-') && k !== VERSAO).map(k => caches.delete(k)))).then(() => self.clients.claim())));
