@@ -29,11 +29,19 @@
     });
   }
   const digitando = () => { const f = document.activeElement; if (document.querySelector('.folha')) return true; return E && f && app.contains(f) && /INPUT|SELECT|TEXTAREA/.test(f.tagName); }; // não redesenha por baixo de quem está escrevendo
+  let vez = 0, falhou = false, dormiu = 0, relogio = 0; // vez: só a consulta mais nova vale; falhou: a última não teve resposta
+  function receber(n, foram) { n.em = Date.now(); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); falhou = false; montar(); if (!digitando()) desenhar(); avisarNovidade(); }
   async function atualizar(quieto) {
-    if (!B.guarda('token')) return; if (fresco && Date.now() - fresco < 4000) { fresco = 0; if (!digitando()) desenhar(); return; } if (carregando) { denovo = true; return; } carregando = true; const foram = Fila.enviados.slice();
-    try { const n = await B.pedir('estado'); if (!inteiro(n)) throw Object.assign(new Error('Os dados vieram pela metade. Tente de novo.'), { rede: true }); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); if (base.aviso && !quieto) B.aviso(base.aviso); montar(); if (!digitando()) desenhar(); avisarNovidade(); verNovos(); }
-    catch (e) { if (e.sessao) sair(true); else if (!quieto || !base) { B.aviso(e.message); if (!base) desenhar(); } } finally { carregando = false; if (denovo) { denovo = false; atualizar(true); } }
+    if (!B.guarda('token')) return; if (fresco && Date.now() - fresco < 4000) { fresco = 0; if (!digitando()) desenhar(); return; } if (carregando) { denovo = true; return; } carregando = Date.now(); const minha = ++vez, foram = Fila.enviados.slice(); clearTimeout(relogio); relogio = setTimeout(idade, 1200);
+    try { const n = await B.pedir('estado'); if (minha !== vez) return; if (!inteiro(n)) throw Object.assign(new Error('Os dados vieram pela metade. Tente de novo.'), { rede: true }); if (n.aviso && !quieto) B.aviso(n.aviso); receber(n, foram); verNovos(); }
+    catch (e) { if (minha !== vez) return; if (e.sessao) sair(true); else { falhou = true; if (!quieto || !base) { B.aviso(e.message); if (!base) desenhar(); } } } finally { if (minha === vez) { carregando = false; idade(); if (denovo) { denovo = false; atualizar(true); } } }
   }
+  // Diz quando a tela ainda mostra dados antigos: enquanto busca os novos, ou se o servidor não respondeu.
+  function idade() {
+    const e = document.getElementById('idade'), velho = base && B.guarda('token') && Date.now() - (base.em || 0) > 45000, h = velho && base.em ? new Date(base.em) : null, quando = !h ? '' : h.toDateString() === new Date().toDateString() ? 'das ' + h.toTimeString().slice(0, 5) : 'de ' + h.toLocaleDateString('pt-BR').slice(0, 5);
+    e.hidden = !velho || !(carregando || falhou); e.className = 'idade' + (carregando ? '' : ' parou'); e.disabled = !!carregando; e.textContent = carregando ? 'Atualizando' : 'Dados ' + (quando || 'antigos') + '. Toque para atualizar.';
+  }
+  document.getElementById('idade').onclick = () => atualizar(false);
   // Com o app aberto, pergunta a cada meio minuto se algo mudou. O que o outro mandou aparece sozinho, em qualquer tela.
   let vistos = null, avisei = 0;
   const topos = () => E ? listaAvisos().filter(x => x.includes(' topo"')).map(x => x.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, '').trim()) : [];
@@ -43,13 +51,13 @@
     if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(200);
   }
   async function olhar() {
-    if (document.hidden || !navigator.onLine || !base || !base.sinal || !B.guarda('token') || carregando || ocupado || Fila.itens.length || document.querySelector('.cam')) return;
-    const antes = base; try { const r = await B.pedir('sinal'); if (base === antes && r.sinal !== base.sinal && !ocupado) { fresco = 0; atualizar(true); } } catch (e) { if (e.sessao) sair(true); }
+    if (document.hidden || !navigator.onLine || !base || !base.sinal || !B.guarda('token') || carregando || ocupado || Fila.itens.some(f => !Fila.preso(f)) || document.querySelector('.cam')) return;
+    const antes = base, foram = Fila.enviados.slice(); try { const r = await B.pedir('sinal', { tem: base.sinal }); if (base !== antes || ocupado || carregando) return; if (r.sinal === base.sinal) { base.em = Date.now(); falhou = false; idade(); } else if (inteiro(r.estado)) { receber(r.estado, foram); idade(); } else { fresco = 0; atualizar(true); } } catch (e) { if (e.sessao) sair(true); }
   }
   // Envio que precisa de resposta na hora. Repete com o mesmo id se a internet cair, para nunca gravar duas vezes.
   async function direto(botao, acao, dados, chave) {
     const k = chave || acao; T[k] = T[k] || B.novoId(); const txt = botao && botao.innerHTML; if (botao) { botao.disabled = true; botao.textContent = 'Enviando'; }
-    try { const foram = Fila.enviados.slice(), r = await B.pedir(acao, dados, T[k], 90000, undefined, true); delete T[k]; if (inteiro(r.estado)) { base = r.estado; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); montar(); fresco = Date.now(); } return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
+    try { const foram = Fila.enviados.slice(), r = await B.pedir(acao, dados, T[k], 90000, undefined, true); delete T[k]; if (inteiro(r.estado)) { base = r.estado; base.em = Date.now(); falhou = false; vez++; carregando = false; idade(); Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); montar(); fresco = Date.now(); } return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
   }
   // Cobre a tela enquanto o servidor responde, para ninguém tocar duas vezes.
   const ESPERA = { rotaOrdem: 'Procurando o melhor caminho', rotaCriar: 'Criando a rota', rotaSenha: 'Gerando a senha', rotaEncerrar: 'Encerrando', entrar: 'Entrando', enviarPedido: 'Criando o orçamento', concluirOrc: 'Concluindo', virarPedido: 'Enviando o pedido', cancelar: 'Cancelando', aprovar: 'Aprovando o pedido', devolver: 'Devolvendo', pdf: 'Montando o PDF', buscarNota: 'Buscando a nota', conferirNota: 'Conferindo os dados', emitirNota: 'Emitindo. Não feche o app', mandarNota: 'Preparando a nota para enviar', nf: 'Salvando', pedirCadastro: 'Cadastrando', recusarCadastro: 'Recusando', estoqueTeste: 'Criando o estoque', verComo: 'Trocando', liberarPreco: 'Liberando o preço', precosOk: 'Atualizando os preços', salvarAjustes: 'Salvando', custoCarro: 'Salvando', notaTeste: 'Criando a nota', compraEnviar: 'Mandando para o Rodrigo', compraVoltar: 'Abrindo o pedido', compraFeita: 'Salvando', tabelaPdf: 'Montando a tabela', abrirDoc: 'Buscando o arquivo', mandarDoc: 'Buscando o arquivo', mandarTudo: 'Buscando os arquivos', mandarXml: 'Buscando o arquivo' };
@@ -467,7 +475,7 @@
   async function assentarC() {
     await guardarC(); Fila.enviar(); for (let i = 0; i < 100 && filaC().length && navigator.onLine && !filaC().some(Fila.preso); i++) await new Promise(ok => setTimeout(ok, 200));
     if (filaC().length) { B.aviso(filaC().some(Fila.preso) ? 'Uma mudança não foi aceita. Toque na faixa vermelha para ver.' : 'Sem internet agora. O pedido está salvo no celular. Mande quando a internet voltar.', 8000); return false; }
-    try { const foram = Fila.enviados.slice(), n = await B.pedir('estado'); base = n; Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); montar(); return true; } catch (e) { B.aviso(e.message, 8000); return false; }
+    try { const foram = Fila.enviados.slice(), n = await B.pedir('estado'); base = n; base.em = Date.now(); Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); montar(); return true; } catch (e) { B.aviso(e.message, 8000); return false; }
   }
 
   // Avisos da tela inicial. Em cima, com cor forte, o que um está esperando do outro ou acabou de responder; depois os vermelhos.
@@ -676,7 +684,7 @@
     mandarXml: v => comErro(() => mandar(new File([R.x.xml], `NF-${v}.xml`, { type: 'text/xml' }))),
     async verComo(v) {
       if (Fila.itens.length) return B.aviso('Espere enviar o que está guardado no celular antes de trocar.'); const antes = B.guarda('como'); B.guarda('como', v || null);
-      try { base = await B.pedir('estado'); Fila.enviados = []; eu = base.eu; docs = null; B.guarda('docs', null); novosEm = 0; novos = []; verNovos(); B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); vistos = topos(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
+      try { base = await B.pedir('estado'); base.em = Date.now(); Fila.enviados = []; eu = base.eu; docs = null; B.guarda('docs', null); novosEm = 0; novos = []; verNovos(); B.guarda('estado', base); B.guarda('eu', eu); R = {}; montar(); vistos = topos(); desenhar(); scrollTo(0, 0); } catch (e) { B.guarda('como', antes); B.aviso(e.message); }
     },
     async nf(v, b) { if (await direto(b, 'notaEmitida', { pedido: v })) { await atualizar(true); desenhar(); } },
     async fotoSeparar(id) {
@@ -716,7 +724,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) guardarC(); }); addEventListener('pagehide', () => { guardarC(); });
   addEventListener('hashchange', async () => { if (avisei) { avisei = 0; document.getElementById('aviso').hidden = true; } if (salvarC) await guardarC(); desenhar(); if (['', '#/', '#/entregas', '#/estoque', '#/precos'].includes(location.hash)) atualizar(true); });
   document.addEventListener('fila', () => { montar(); if (/^compra/.test(tela) && digitando()) selo(1); else desenhar(); }); document.addEventListener('enviado', () => { selo(1); atualizar(true); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.querySelector('.cam')) { atualizar(true); Fila.enviar(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { dormiu = Date.now(); return; } if (carregando && carregando < dormiu) { vez++; carregando = false; } /* consulta que o celular pausou não volta mais */ if (!document.querySelector('.cam')) { atualizar(true); Fila.enviar(); } });
   setInterval(olhar, 30000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error(e));
   // Arruma o que ficou preso à toa: caixa que já está gravada, e registro marcado fora do modo teste pela falha da 1.13.0.
