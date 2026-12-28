@@ -271,7 +271,11 @@
       const P = E.pedidos.slice().reverse(), g = s => P.filter(p => s.includes(p.sit)), info = p => (p.orc ? 'Nº ' + p.orc + ', ' : '') + B.pl(p.caixas.length, 'caixa', 'caixas') + ', ' + kg(p.kg), comVal = p => info(p) + ', ' + rs(p.total), dono = gestao();
       // Cada etapa é um quadro com título próprio: vermelho = tem algo para fazer; cinza = esperando alguém; verde = terminado.
       // O que pede ação já vem aberto; o resto fica recolhido e abre com um toque.
-      const etapa = (cor, i, t, l, f) => { if (!l.length) return ''; const ab = (cor === 'fazer') !== (R.ab || []).includes(t); return `<section class="et ${cor}"><h2><button data-a="abreCorte" data-v="${t}" aria-expanded="${ab}">${ic(i, 22)}<span class="x">${t}</span><span class="qt">${l.length}</span><span class="seta ${ab ? 'on' : ''}">${ic('go', 20)}</span></button></h2>${ab ? l.map(f).join('') : ''}</section>`; };
+      // Dentro de cada quadro, um separador por dia, do mais novo para o mais antigo: dia da entrega, da saída ou de quando o pedido foi feito.
+      const diaDe = p => ((p.sit === 'Entregue' ? p.entregue : p.sit === 'Saiu' ? p.saiu : '') || p.em || '').slice(0, 10), nomeDia = d => !d ? 'Sem data' : d === B.hoje() ? 'Hoje, ' + br(d) : d === B.mais(B.hoje(), -1) ? 'Ontem, ' + br(d) : br(d);
+      const titDia = (p, d) => { const n = nomeDia(d), o = p.sit === 'Entregue' ? '' : p.sit === 'Saiu' ? 'Saiu: ' : ['Preço', 'Orçado', 'Enviando'].includes(p.sit) ? 'Orçamento: ' : 'Pedido: '; return o ? o + n[0].toLowerCase() + n.slice(1) : n; };
+      const porDia = (l, f) => { let d0 = null; return l.map((p, i) => [p, i]).sort((a, b) => diaDe(b[0]).localeCompare(diaDe(a[0])) || a[1] - b[1]).map(([p]) => { const d = diaDe(p), t = d === d0 ? '' : `<h3 class="dia">${titDia(p, d)}</h3>`; d0 = d; return t + f(p); }).join(''); };
+      const etapa = (cor, i, t, l, f) => { if (!l.length) return ''; const ab = (cor === 'fazer') !== (R.ab || []).includes(t); return `<section class="et ${cor}"><h2><button data-a="abreCorte" data-v="${t}" aria-expanded="${ab}">${ic(i, 22)}<span class="x">${t}</span><span class="qt">${l.length}</span><span class="seta ${ab ? 'on' : ''}">${ic('go', 20)}</span></button></h2>${ab ? porDia(l, f) : ''}</section>`; };
       const lin = (p, sub, d, para) => `<${para ? 'button' : 'div'} class="ln" ${para ? `data-a="ir" data-v="${para}"` : ''}><span class="r"><span class="x"><b>${esc(p.cliente)}</b><br><span class="k">${esc(sub)}</span></span>${d || ''}</span></${para ? 'button' : 'div'}>`;
       const cartao = (p, ped, bot) => `<div class="ln"><div><b>${esc(p.cliente)}</b><br><span class="k">${esc(info(p))}</span></div>${p.nf ? '' : `<div class="k falta">${dono ? 'Falta emitir a nota fiscal.' : 'Falta o Rodrigo emitir a nota fiscal.'}</div>`}<div class="acoes">${bot}<div class="r duas"><button class="link" data-a="ir" data-v="pronto/${p.id}">${ic('orc', 20)}${dono && !p.nf ? 'Emitir a nota' : 'Ver pedido'}</button>${ped && p.end ? `<a class="link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(p.end)}">${ic('map', 20)}Ver no mapa</a>` : ''}</div></div></div>`;
       const vai = g(['Aprovado', 'Separado']), kv = B.r3(vai.reduce((t, p) => t + p.kg, 0));
@@ -283,7 +287,7 @@
         ${etapa('fazer', 'car', 'Pronto para entregar', g(['Separado']), p => cartao(p, true, p.nf ? bt('p', 'Entregar', 'ir', 'entregar/' + p.id, 'car') : ''))}
         ${etapa('espera', 'car', 'Saiu, falta o canhoto', g(['Saiu']), p => lin(p, info(p) + ', com ' + p.entregador, ic('go', 22), 'entregar/' + p.id))}
         ${etapa('espera', 'orc', 'Orçamentos com o cliente', g(['Orçado', 'Enviando']), p => lin(p, comVal(p), ic('go', 22), 'pronto/' + p.id))}
-        ${etapa('feito', 'ok', 'Entregues', g(['Entregue']).slice(0, 10), p => lin(p, info(p) + ', ' + br(p.entregue), dono ? ic('go', 22) : '', dono ? 'pronto/' + p.id : ''))}
+        ${etapa('feito', 'ok', 'Entregues', g(['Entregue']), p => lin(p, info(p), dono ? ic('go', 22) : '', dono ? 'pronto/' + p.id : ''))}
         ${dono && (E.cargas || []).length ? `<button class="link" data-a="ir" data-v="fretes">${ic('car', 20)}Quanto paguei de carro nas entregas</button>` : ''}
         ${!P.length ? '<p class="k">Nenhum pedido ainda. Comece pelo botão Orçamento.</p>' : ''}</main>`;
     },
