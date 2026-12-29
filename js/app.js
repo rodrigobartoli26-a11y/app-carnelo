@@ -626,7 +626,7 @@ const opc = (t, d, a, v, i) => item(t, d, ic('go', 22), a, v, `<span style="colo
     usarCliente: v => abrirCom('pedido', { cli: v }),
     async fotoCliente() { const f = await Ler.camera('Dados do cliente', 'Cartão CNPJ, documento ou print da conversa', 'nota'); if (f) lerCliente({ foto: f }); },
     lerTexto() { if (!(R.texto || '').trim()) return B.aviso('Cole os dados do cliente primeiro.'); lerCliente({ texto: R.texto }); },
-    buscarCnpj() { if ((R.f.doc || '').replace(/[^A-Za-z0-9]/g, '').length !== 14) return B.aviso('Digite o CNPJ inteiro para buscar.'); lerCliente({ texto: R.f.doc }); },
+    buscarCnpj() { if ((R.f.doc || '').replace(/[^A-Za-z0-9]/g, '').length !== 14) return B.aviso('Digite o CNPJ inteiro para buscar.'); lerCliente({ texto: R.f.doc, ie: R.f.ie || '' }); },
     outraEntrega() { R.f.outra = true; desenhar(); }, mesmaEntrega() { Object.keys(R.f).filter(k => k.startsWith('e_')).forEach(k => { R.f[k] = ''; }); R.f.outra = false; desenhar(); },
     async pedirCadastro(id, b) {
       const f = R.f, dono = gestao(); if (!f.nome.trim()) return B.aviso('Falta o nome.');
