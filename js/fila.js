@@ -28,7 +28,7 @@
     barra() {
       const e = document.getElementById('fila'), n = Fila.itens.length, p = Fila.itens.filter(preso).length; e.hidden = !n || (!p && !Fila.erro && navigator.onLine && Fila.itens.every(r => /^(compra|resposta)/.test(r.acao))); // o pedido ao fornecedor se salva a toda hora e mostra isso na própria tela
       e.classList.toggle('ruim', !!p);
-      e.textContent = p ? B.pl(p, 'registro não foi aceito', 'registros não foram aceitos') + '. Toque para ver.' : navigator.onLine ? (Fila.erro ? B.pl(n, 'registro guardado', 'registros guardados') + '. ' + Fila.erro : 'Enviando ' + B.pl(n, 'registro', 'registros')) : 'Sem internet. ' + B.pl(n, 'registro guardado', 'registros guardados') + ' no celular.';
+      e.textContent = p ? B.pl(p, 'registro não foi aceito', 'registros não foram aceitos') + '. Toque para ver.' : navigator.onLine ? (Fila.erro ? B.pl(n, 'registro guardado', 'registros guardados') + '. ' + Fila.erro : 'Enviando ' + B.pl(n, 'registro', 'registros')) : 'Sem internet. ' + B.pl(n, 'registro guardado', 'registros guardados') + ' no celular.'; document.documentElement.style.setProperty('--fila', e.hidden ? '0px' : e.offsetHeight + 'px');
     }
   };
   document.getElementById('fila').onclick = () => { if (Fila.itens.some(preso)) location.hash = '#/fila'; else Fila.enviar(); };
