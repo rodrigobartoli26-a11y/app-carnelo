@@ -57,5 +57,24 @@
     pe(d.emp);
     return P.output('blob');
   }
-  window.Pdf = { gerar, tabela };
+  // Recibo de entrega: uma linha por caixa, como o recibo de papel que a Carnelo já usava, mais as fotos e a assinatura. Sem preço.
+  async function recibo(d) {
+    const { P, V, E, D, t, pe } = await folha(), dia = x => x ? B.br(x) : '-', FIM = 1000; t('Recibo de entrega', D, 116, { b: 1, t: 28, c: V, d: 1 }); t(['Pedido nº ' + d.pedido, d.nota ? 'Nota fiscal nº ' + d.nota : ''].filter(Boolean).join(' · '), D, 142, { d: 1 }); if (d.teste) t('TESTE. Esta entrega não é de verdade.', D, 168, { d: 1, t: 13, c: V, b: 1 });
+    let y = t('Cliente', E, 246, { b: 1, t: 13, c: V }) + 3; y = t(d.cli.fantasia, E, y, { b: 1, t: 17 }); if (B.sem(d.cli.nome).trim() !== B.sem(d.cli.fantasia).trim()) y = t(d.cli.nome, E, y); y = t([d.cli.end, d.cli.cid].filter(Boolean).join(', '), E, y);
+    const novaFolha = () => { P.addPage(); y = 60; }, cabe = h => { if (y + h > FIM) novaFolha(); };
+    P.setFillColor('#f6f2ee'); P.roundedRect(E, y, 690, 84, 8, 8, 'F'); [['Entregue em', d.quando, d.hora ? 'às ' + d.hora.replace(':', 'h') : ''], ['Quem entregou', d.entregou, ''], ['Quem recebeu', d.recebeu, d.docRec]].forEach((x, i) => { const X = E + 20 + i * 228; t(x[0], X, y + 24, { b: 1, t: 12.5, c: V }); P.setFont('M', 'bold'); P.setFontSize(15 * 0.75); const l = P.splitTextToSize(String(x[1]), 200); t(l[0] + (l[1] ? '...' : ''), X, y + 46, { b: 1, w: 300 }); if (x[2]) t(x[2], X, y + 67, { t: 13, c: '#444444' }); }); y += 106;
+    t('Recebemos de ' + d.emp.fantasia + ' as mercadorias abaixo:', E, y); y += 14;
+    const C = [62, 92, 290, 390, 500, 584, 732], z = { t: 12.5 }, cab = () => { P.setFillColor(V); P.rect(E, y, 690, 32, 'F'); ['Nº', 'Produto', 'Lote', 'Nº da caixa', 'Produção', 'Validade', 'Peso líquido'].forEach((s, i) => t(s, C[i], y + 21, { b: 1, t: 12, c: '#ffffff', d: i === 6 })); y += 32; };
+    cab(); d.caixas.forEach((c, i) => { P.setFont('M', 'normal'); P.setFontSize(12.5 * 0.75); const n = Math.max(P.splitTextToSize(c.nome, 190).length, P.splitTextToSize(String(c.lote || '-'), 92).length, P.splitTextToSize(String(c.num || '-'), 102).length), h = 14 + n * 18.75; if (y + h > FIM) { novaFolha(); cab(); }
+      const Y = y + 20; t(i + 1, C[0], Y, z); t(c.nome, C[1], Y, { ...z, w: 190 }); t(c.lote || '-', C[2], Y, { ...z, w: 92 }); t(c.num || '-', C[3], Y, { ...z, w: 102 }); t(dia(c.fab), C[4], Y, z); t(dia(c.val), C[5], Y, z); t(B.kg(c.kg), C[6], Y, { ...z, d: 1 }); y += h; P.setDrawColor('#dddddd'); P.line(E, y, D, y); });
+    cabe(40); t('Total: ' + B.pl(d.caixas.length, 'caixa', 'caixas'), C[0], y + 24, { b: 1 }); t(B.kg(B.r3(d.caixas.reduce((s, c) => s + c.kg, 0))), C[6], y + 24, { b: 1, d: 1 }); y += 50;
+    // Observação à esquerda, assinatura à direita.
+    P.setFont('M', 'normal'); P.setFontSize(13.5 * 0.75); const obs = d.obs || 'Nenhuma observação na entrega.', ho = P.splitTextToSize(obs, 330).length * 20.25, h = Math.max(122, 24 + ho + 62); cabe(h);
+    t('Observação', E, y, { b: 1, t: 13, c: V }); const yo = t(obs, E, y + 22, { t: 13.5, w: 330 }); t('Se faltou alguma caixa ou o peso veio diferente, isso deve estar anotado aqui e no canhoto da nota. Qualquer dúvida, fale com a gente.', E, yo + 6, { t: 12, c: '#444444', w: 330 });
+    t('Assinatura de quem recebeu', 412, y, { b: 1, t: 13, c: V }); if (d.ass) { const r = P.getImageProperties(d.ass), k = Math.min(330 / r.width, 82 / r.height); P.addImage(d.ass, 'JPEG', 412 + (330 - r.width * k) / 2, y + 8 + (82 - r.height * k), r.width * k, r.height * k); } P.setDrawColor('#1a1a1a'); P.line(412, y + 94, D, y + 94); t(d.recebeu, 412, y + 113, { t: 13, w: 330 }); y += h + 10;
+    if (d.fotos.length) { if (y + 170 > FIM - 24) novaFolha(); const H = Math.min(420, FIM - 34 - y); d.fotos.forEach((f, i) => { const X = E + i * 353, W = 337, r = P.getImageProperties(f.img), k = Math.min(W / r.width, H / r.height), w = r.width * k, a = r.height * k; t(f.nome, X, y, { b: 1, t: 13, c: V }); P.setFillColor('#f6f2ee'); P.rect(X, y + 10, W, H, 'F'); P.addImage(f.img, 'JPEG', X + (W - w) / 2, y + 10 + (H - a) / 2, w, a); }); y += H + 34; }
+    t('Este recibo comprova a entrega. Não é nota fiscal nem recibo de pagamento.', E, Math.min(y, FIM + 2), { t: 12, c: '#444444' });
+    const n = P.getNumberOfPages(); for (let i = 1; i <= n; i++) { P.setPage(i); pe(d.emp); if (n > 1) t(`Folha ${i} de ${n}`, D, 1088, { t: 12, c: '#444444', d: 1 }); } return P.output('blob');
+  }
+  window.Pdf = { gerar, tabela, recibo };
 })();

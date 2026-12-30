@@ -47,5 +47,14 @@
     e.className = 'folha meio'; e.setAttribute('role', 'alertdialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-label', titulo); h.textContent = titulo; p.textContent = texto; a.className = 'b p'; a.textContent = sim; b.className = 'b s'; b.textContent = 'Não, voltar';
     a.onclick = () => f(true); b.onclick = nao; e.onclick = x => { if (x.target === e) nao(); }; addEventListener('popstate', nao); addEventListener('keydown', tecla); d.append(h, p, a, b); e.append(d); document.body.append(e); b.focus();
   });
+  // Assinatura com o dedo, no app e no link do entregador. "riscou" avisa a cada traço.
+  B.assinatura = (c, riscou) => {
+    const k = devicePixelRatio || 1, x = c.getContext('2d'), p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }; let on = false;
+    c.width = c.clientWidth * k; c.height = c.clientHeight * k; x.scale(k, k); x.lineWidth = 2.5; x.lineCap = x.lineJoin = 'round';
+    c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...p(e)); if (document.activeElement) document.activeElement.blur(); }; c.onpointermove = e => { if (!on) return; x.lineTo(...p(e)); x.stroke(); riscou(); }; c.onpointerup = c.onpointercancel = () => { on = false; };
+  };
+  B.assinou = () => { const s = document.getElementById('sig'); if (!s) return ''; const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 700; c.height = Math.round(700 * s.height / s.width); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(s, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
+  B.confereEntrega = 'Peça para conferir as caixas e o peso antes de assinar. Se faltar algo ou vier diferente, anote no canhoto da nota e escreva na observação.';
+  B.camposEntrega = (obs, tela) => `<label class="sec" for="obse">Observação (se quiser)</label><textarea class="in" id="obse" data-r="obs" maxlength="300" placeholder="Exemplo: faltou 1 caixa, vai na próxima entrega">${B.esc(obs)}</textarea><p class="k">Sai no recibo do cliente.</p>${tela ? '<div class="r"><span class="x"><div class="sec">Assinatura de quem recebeu (se puder)</div></span><button class="link" data-a="limparSig">Limpar</button></div><canvas class="sig" id="sig" aria-label="Espaço para assinar com o dedo"></canvas>' : ''}`;
   window.B = B;
 })();
