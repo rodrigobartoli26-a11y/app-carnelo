@@ -107,3 +107,4 @@ select{appearance:none;-webkit-appearance:none;pointer-events:none;text-overflow
 .et .ln.r{display:flex;min-height:56px}.et .corte{border-top:1px solid #e0d9d4}.et h2+.corte{border-top:0}.marca{font-size:15px;color:var(--v);font-weight:700}.et .ln .corteN{font-size:18px}
 /* lista de escolha com busca: altura fixa para não pular enquanto a pessoa escreve */
 .folha.cheia>div{height:82dvh}.folha .busca{margin:12px 18px}.folha .nada{padding:4px 18px 18px}.folha .nada[hidden],.folha li[hidden]{display:none}
+.escolha{gap:10px;margin-top:10px}.escolha .b{flex:1;min-width:0;padding-left:6px;padding-right:6px}

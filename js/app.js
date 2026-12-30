@@ -60,7 +60,7 @@
     try { const foram = Fila.enviados.slice(), r = await B.pedir(acao, dados, T[k], 90000, undefined, true); delete T[k]; if (inteiro(r.estado)) { base = r.estado; base.em = Date.now(); falhou = false; vez++; carregando = false; idade(); Fila.enviados = Fila.enviados.filter(x => !foram.includes(x)); B.guarda('estado', base); eu = base.eu; B.guarda('eu', eu); montar(); fresco = Date.now(); } return r; } catch (e) { if (!e.rede) delete T[k]; if (e.sessao) sair(true); B.aviso(e.message, 8000); return null; } finally { if (botao) { botao.disabled = false; botao.innerHTML = txt; } }
   }
   // Cobre a tela enquanto o servidor responde, para ninguém tocar duas vezes.
-  const ESPERA = { naoEntregue: 'Salvando', desistir: 'Encerrando o pedido', acertar: 'Salvando', compraApagar: 'Excluindo', rotaOrdem: 'Procurando o melhor caminho', levaEntregador: 'Procurando o caminho', rotaCriar: 'Criando a rota', rotaSenha: 'Gerando a senha', rotaEncerrar: 'Encerrando', entrar: 'Entrando', enviarPedido: 'Criando o orçamento', concluirOrc: 'Concluindo', virarPedido: 'Fechando o pedido', cancelar: 'Cancelando', aprovar: 'Concluindo o pedido', devolver: 'Devolvendo', pdf: 'Montando o PDF', buscarNota: 'Buscando a nota', conferirNota: 'Conferindo os dados', emitirNota: 'Emitindo. Não feche o app', mandarNota: 'Preparando a nota para enviar', nf: 'Salvando', pedirCadastro: 'Cadastrando', recusarCadastro: 'Recusando', estoqueTeste: 'Criando o estoque', verComo: 'Trocando', liberarPreco: 'Liberando o preço', precosOk: 'Atualizando os preços', salvarAjustes: 'Salvando', custoCarro: 'Salvando', notaTeste: 'Criando a nota', compraVoltar: 'Abrindo o pedido', compraFeita: 'Salvando', tabelaPdf: 'Montando a tabela', abrirDoc: 'Buscando o arquivo', mandarDoc: 'Buscando o arquivo', mandarTudo: 'Buscando os arquivos', mandarXml: 'Buscando o arquivo' };
+  const ESPERA = { naoEntregue: 'Salvando', desistir: 'Encerrando o pedido', acertar: 'Salvando', compraApagar: 'Excluindo', rotaOrdem: 'Procurando o melhor caminho', levaEntregador: 'Procurando o caminho', rotaCriar: 'Criando a rota', rotaSenha: 'Gerando a senha', rotaEncerrar: 'Encerrando', entrar: 'Entrando', enviarPedido: 'Criando o orçamento', concluirOrc: 'Concluindo', virarPedido: 'Fechando o pedido', cancelar: 'Cancelando', aprovar: 'Concluindo o pedido', devolver: 'Devolvendo', pdf: 'Montando o PDF', buscarNota: 'Buscando a nota', conferirNota: 'Conferindo os dados', emitirNota: 'Emitindo. Não feche o app', mandarNota: 'Preparando a nota para enviar', nf: 'Salvando', pedirCadastro: 'Cadastrando', recusarCadastro: 'Recusando', estoqueTeste: 'Criando o estoque', verComo: 'Trocando', liberarPreco: 'Liberando o preço', precosOk: 'Atualizando os preços', salvarAjustes: 'Salvando', custoCarro: 'Salvando', notaTeste: 'Criando a nota', compraVoltar: 'Abrindo o pedido', chegouC: 'Salvando', naoVemC: 'Encerrando', compraFeita: 'Salvando', tabelaPdf: 'Montando a tabela', abrirDoc: 'Buscando o arquivo', mandarDoc: 'Buscando o arquivo', mandarTudo: 'Buscando os arquivos', mandarXml: 'Buscando o arquivo' };
   async function ocupar(texto, promessa) {
     ocupado = true; const e = document.createElement('div'); e.className = 'ocupado'; e.setAttribute('role', 'status'); e.innerHTML = `<div><i></i><b>${esc(texto)}</b><span>Aguarde, não precisa tocar de novo.</span></div>`;
     const t = setTimeout(() => document.body.append(e), 80); try { await promessa; } finally { clearTimeout(t); e.remove(); ocupado = false; }
@@ -125,7 +125,7 @@
     },
     // Pedido ao fornecedor: um só, aberto, montado aos poucos, já com o fornecedor de cada corte e o preço da última tabela. Qualquer um dos dois copia e pede.
     compra() {
-      const c = compraDe(), it = c ? c.itens : [], feitos = (E.compras || []).filter(x => x.sit === 'Pedido'), semF = it.filter(x => !x.forn);
+      const c = compraDe(), it = c ? c.itens : [], feitos = pedidosC(), semF = it.filter(x => !x.forn);
       const info = x => { const p = naTab(x, x.forn).preco; return `<span class="r"><span class="x"><b>${esc(x.forn ? nomeForn(x) : nomeCorte(x))}</b><br><span class="k">${p ? rs(p) + ' o kg. ' : ''}${esc(x.cliente ? 'Para ' + x.cliente : 'Para o estoque')}${x.quem ? ', por ' + esc(x.quem) : ''}</span></span><b class="n">${qtdC(x)}</b></span>`; };
       const troca = x => x.forn ? tem(x).concat(tem(x).length ? [] : FORNS()).filter(f => f !== x.forn).map(f => `<button class="link troca" data-a="fornC" data-v="${x.id}|${f}">Trocar para ${f}${naTab(x, f).preco ? ', ' + rs(naTab(x, f).preco) : ''}</button>`).join('') : `<div class="fil forns" role="group" aria-label="Fornecedor de ${esc(nomeCorte(x))}">${(tem(x).length ? tem(x) : FORNS()).map(f => botaoF(x, f, 'fornC', x.id + '|' + f)).join('')}</div>`;
       const linha = x => `<div class="ln"><button class="limpo" data-a="ir" data-v="compraitem/${x.id}">${info(x)}</button>${troca(x)}</div>`;
@@ -138,8 +138,8 @@
     },
     // Para onde vai o pedido depois do "Já pedi".
     japedidos() {
-      const l = (E.compras || []).filter(x => x.sit === 'Pedido'); if (!l.length) return trocar('compra');
-      return head('Já pedidos', 'compra') + `<main class="m"><p class="k">Aqui ficam os 8 últimos pedidos feitos. É só um registro: a carne entra no estoque quando chegar, em Receber carne.</p>${l.map((x, i) => dobra(x.id, x.forn + ', ' + br(x.pedido), `<span class="k">${esc(totalC(x.itens))}</span>`, !i, () => `<div class="ln">${textoItens(x.itens).map(t => `<div style="padding:4px 0">${esc(t)}</div>`).join('')}${x.recado ? `<div class="k" style="margin-top:6px">Recado: ${esc(x.recado)}</div>` : ''}<div class="r duas"><button class="link" data-a="copiarCompra" data-v="${x.id}">${ic('cop', 20)}Copiar</button><button class="link" data-a="compraVoltar" data-v="${x.id}">${ic('ed', 20)}Reabrir</button></div><button class="link" data-a="compraApagar" data-v="${x.id}">${ic('x', 20)}Excluir este pedido</button></div>`)).join('')}</main>`;
+      const l = pedidosC(); if (!l.length) return trocar('compra');
+      return head('Já pedidos', 'compra') + `<main class="m"><p class="k">A baixa é feita em Receber carne, quando a nota chega: o app compara as caixas com o pedido.</p>${l.map((x, i) => dobra(x.id, x.forn + ', ' + br(x.pedido), tag(...sitC(x)), !i, () => `<div class="ln">${partesC(x)}${x.recado ? `<div class="k" style="margin-top:6px">Recado: ${esc(x.recado)}</div>` : ''}<div class="r duas"><button class="link" data-a="copiarCompra" data-v="${x.id}">${ic('cop', 20)}Copiar</button>${teveC(x) ? '' : `<button class="link" data-a="compraVoltar" data-v="${x.id}">${ic('ed', 20)}Reabrir</button>`}</div>${x.sit !== 'Pedido' ? '' : teveC(x) ? `<button class="link" data-a="naoVemC" data-v="${x.id}">${ic('x', 20)}Não vem mais, encerrar</button>` : `<button class="link" data-a="chegouC" data-v="${x.id}">${ic('ok', 20)}Já chegou tudo</button>`}<button class="link" data-a="compraApagar" data-v="${x.id}">${ic('x', 20)}Excluir este pedido</button></div>`, x.sit === 'Recebido' ? 'feito' : teveC(x) ? 'fazer' : 'espera')).join('')}</main>`;
     },
     compraitem(id) {
       const c = compraDe(), velho = id && c && c.itens.find(x => x.id === id); if (id && !velho && !R.it) return trocar('compra');
@@ -193,7 +193,21 @@
         <div class="c linhas">${[['forn', 'Fornecedor', 'text'], ['nota', 'Número', 'numeric'], ['vol', 'Caixas', 'numeric']].map(c => `<label class="r"><span>${c[1]}</span><input data-n="${c[0]}" inputmode="${c[2]}" value="${esc(n[c[0]] || '')}"></label>`).join('')}</div>
         ${sec('Itens da nota')}${n.origem === 'XML' ? n.itens.map(i => item(i.nome, i.vals.map(v => 'Vence ' + br(v.val)).join(', ') || 'Sem validade na nota', peso(i.kg))).join('') : n.itens.map((i, k) => `<div class="c linhas"><label class="r"><span>Corte</span><select data-i="${k}" data-c="cod">${op(i.cod)}</select></label><label class="r"><span>Peso (kg)</span><input data-i="${k}" data-c="kg" inputmode="decimal" value="${esc(i.kg)}"></label><button class="link" data-a="tirarItem" data-v="${k}">Tirar este item</button></div>`).join('') + `<button class="link" data-a="maisItem">+ Mais um item</button>`}</main><footer class="ft">${bt('g', 'OK, fotografar as caixas', 'abrirNota', '', 'ok', n.feita)}</footer>`;
     },
+    // Depois de conferir as caixas: compara com o pedido feito ao fornecedor e dá baixa junto com o fechamento.
+    baixa(id) {
+      const r = E.recebimentos.find(x => x.id === id); if (!r) return trocar('receber'); if (!chega || chega.id !== id) return trocar('rec/' + id);
+      const ps = esperaC(r); if (!ps.length) return trocar('rec/' + id); if (!R.quais) R.quais = [melhorC(r, ps)]; R.faltou = R.faltou || {};
+      const cs = ps.filter(c => R.quais.includes(c.id)), x = comparaPedido(cs, caixasOk(r)), certo = x.itens.filter(i => !i.falta), falta = x.itens.filter(i => i.falta), q = (i, n) => i.un === 'kg' ? kg(n) : B.pl(n, 'caixa', 'caixas'), v = i => !i.veio ? 'não veio' : i.un === 'kg' ? 'chegaram ' + kg(i.veio) : i.veio > 1 ? 'vieram ' + i.veio : 'veio 1', frase = i => `${i.resto ? (i.un !== 'kg' && i.pediu === 1 ? 'Faltava ' : 'Faltavam ') : 'Pediu '}${q(i, i.pediu)}, ${v(i)}`;
+      const sb = {}; x.sobra.forEach(c => { sb[c.prod] = (sb[c.prod] || 0) + 1; });
+      return head('Conferir com o pedido', 'rec/' + id) + `<main class="m"><div><div class="big">${esc(cs.length ? [...new Set(cs.map(c => c.forn))].join(' e ') : r.forn)}</div><p class="k">Nota ${esc(r.nota)}${cs.length === 1 ? ', comparada com o pedido de ' + br(cs[0].pedido) : ''}</p></div>
+        ${ps.length > 1 ? `<section class="et espera"><h2><span class="x">Esta nota é de qual pedido?</span></h2>${ps.map(c => `<button class="ln r" data-a="qualC" data-v="${c.id}" aria-pressed="${R.quais.includes(c.id)}">${ck(R.quais.includes(c.id))}<span class="x"><b>${esc(c.forn)}, ${br(c.pedido)}</b><br><span class="k">Falta chegar: ${esc(totalC(restaC(c)))}</span></span></button>`).join('')}</section>` : ''}
+        ${certo.length ? `<section class="et feito"><h2>${ic('ok', 22)}<span class="x">Chegou certo</span><span class="qt">${certo.length}</span></h2>${certo.map(i => `<div class="ln r">${ck(1)}<span class="x"><b>${esc(nomeCorte(i))}</b><br><span class="k">${frase(i)}</span></span></div>`).join('')}</section>` : ''}
+        ${falta.length ? `<section class="et fazer"><h2>${ic('al', 22)}<span class="x">Faltou</span><span class="qt">${falta.length}</span></h2>${falta.map(i => `<div class="ln"><b>${esc(nomeCorte(i))}</b><br><span class="k">${frase(i)}${i.veio ? `. ${i.falta === 1 && i.un !== 'kg' ? 'Falta 1' : 'Faltam ' + (i.un === 'kg' ? kg(i.falta) : i.falta)}` : ''}</span><div class="r escolha">${[['depois', 'Vem depois'], ['nao', 'Não vem mais']].map(([o, t]) => `<button class="b ${R.faltou[i.k] === o ? 'p' : 's'}" data-a="faltouC" data-v="${esc(o + '|' + i.k)}" aria-pressed="${R.faltou[i.k] === o}">${t}</button>`).join('')}</div></div>`).join('')}</section>` : ''}
+        ${Object.keys(sb).length && cs.length ? al('ta', 'al', 'Veio fora do pedido: ' + Object.keys(sb).map(n => B.pl(sb[n], 'caixa', 'caixas') + ' de ' + n).join(', ') + '. Entra no estoque do mesmo jeito.') : ''}
+        <button class="link" data-a="semPedidoC" data-v="${id}">${ic('x', 20)}Esta nota não é de nenhum pedido</button></main><footer class="ft">${bt('g', 'Dar baixa no pedido', 'darBaixa', id, 'ok', !cs.length)}</footer>`;
+    },
     rec(id) {
+      if (chega && chega.id === id && R.temp === undefined && R.emb === undefined) { R.temp = chega.temp; R.emb = chega.emb; }
       const r = E.recebimentos.find(x => x.id === id); if (!r) return trocar('receber');
       if (r.erro) return head(r.tipo === 'Nota' ? 'Nota ' + r.nota : 'Caixas do freezer', 'receber') + `<main class="m">${al('tr', 'al', r.erro)}<p class="k">Este recebimento não foi aberto. Apague o registro para começar de novo.</p>${bt('s', 'Ver o registro', 'ir', 'fila')}</main>`;
       const m = {}; r.caixas.forEach(c => { m[c.codProd] = B.r3((m[c.codProd] || 0) + c.kg); });
@@ -485,6 +499,22 @@ const docRec = () => `<label class="sec" for="docr">CPF ou RG (se a pessoa quise
   const comErro = async fn => { try { await fn(); } catch (e) { if (e.sessao) sair(true); B.aviso(e.message, 8000); } };
 
   // Pedido ao fornecedor. O texto junta o mesmo corte de vários clientes e não leva nome de cliente nem preço.
+  const pedidosC = () => (E.compras || []).filter(x => x.sit === 'Pedido' || x.sit === 'Recebido');
+  // As duas contas da baixa são iguais às do servidor (Codigo.gs).
+  const faltaItem = i => i.fim ? 0 : Math.max(0, Math.round((i.qtd - (i.veio || 0) - (i.nao || 0)) * 1000) / 1000);
+  const comparaPedido = (cs, caixas) => {
+    const g = [], m = {}, sobra = caixas.slice(), r3 = x => Math.round(x * 1000) / 1000;
+    cs.slice().sort((a, b) => a.pedido.localeCompare(b.pedido)).forEach(c => c.itens.forEach(i => { const q = faltaItem(i), k = [i.corte, i.marca || '', i.un, c.forn].join('|'); if (!q) return; if (!m[k]) g.push(m[k] = { k: k, corte: i.corte, marca: i.marca || '', un: i.un, cx: i.cx || 25, cods: i.cods || [], pediu: 0, veio: 0, resto: false, itens: [] }); m[k].pediu = r3(m[k].pediu + q); m[k].itens.push(i); if (i.veio || i.nao) m[k].resto = true; }));
+    g.forEach(x => { const minhas = sobra.filter(c => x.cods.indexOf(c.codProd) >= 0), leva = x.un === 'kg' ? minhas : minhas.slice(0, x.pediu); leva.forEach(c => sobra.splice(sobra.indexOf(c), 1)); x.veio = x.un === 'kg' ? r3(leva.reduce((s, c) => s + c.kg, 0)) : leva.length; const f = r3(x.pediu - x.veio); x.falta = f <= 0 || (x.un === 'kg' && f <= Math.min(x.cx, x.pediu) / 2) ? 0 : f; });
+    return { itens: g, sobra: sobra };
+  };
+  const teveC = c => c.itens.some(i => i.veio || i.nao), com = (l, f) => l.map(i => ({ ...i, qtd: f(i) })).filter(i => i.qtd > 0), restaC = c => com(c.itens, faltaItem).map(i => ({ ...i, forn: c.forn }));
+  const sitC = c => c.sit === 'Recebido' ? (c.itens.some(i => i.nao) ? ['tc', 'Encerrado'] : ['tv', 'Chegou tudo']) : teveC(c) ? ['ta', 'Chegou em parte'] : ['ta', 'Aguardando'];
+  const partesC = c => { const l = (t, x) => x.length ? `${t ? `<b>${t}</b>` : ''}${textoItens(x).map(y => `<div style="padding:4px 0">${esc(y)}</div>`).join('')}` : ''; return teveC(c) ? [l('Falta chegar', restaC(c)), l('Já chegou', com(c.itens, i => i.veio || 0)), l('Não vem mais', com(c.itens, i => i.nao || 0))].filter(Boolean).join('<div style="height:10px"></div>') : l('', c.itens); };
+  // Pedidos que esta nota pode estar trazendo: os do mesmo fornecedor (Frigotil = Frigorífico de Timon). Fornecedor que o app não conhece: mostra todos.
+  let chega = null; // temperatura e embalagem de quem está dando a baixa
+  const caixasOk = r => r.caixas.filter(c => !c.erro), fornNota = n => /frigotil|timon/i.test(n) ? 'Frigotil' : FORNS().find(f => B.sem(n).includes(B.sem(f))) || '', esperaC = r => { const f = fornNota(r.forn || ''); return r.tipo !== 'Nota' ? [] : (E.compras || []).filter(c => c.sit === 'Pedido' && c.id && (!f || c.forn === f)).sort((a, b) => a.pedido.localeCompare(b.pedido)); };
+  const melhorC = (r, ps) => { const n = c => comparaPedido([c], caixasOk(r)).itens.filter(i => i.veio).length; return ps.reduce((m, c) => n(c) > n(m) ? c : m).id; };
   const FORNS = () => (E.forns || []).map(f => f.nome), compraDe = () => (E.compras || []).find(c => c.sit === 'Montando' || c.sit === 'Enviado'), numQ = q => String(q).replace('.', ','), corDe = x => (E.cortes || []).find(k => k.nome === x.corte && (k.marca || '') === (x.marca || '')) || { forns: [] }, tem = x => corDe(x).forns, naTab = (x, f) => (corDe(x).tab || {})[f] || {}, fornDe = f => (E.forns || []).find(x => x.nome === f) || { data: '', min: { qtd: 0, un: 'cx' } };
   const nomeCorte = x => x.corte + (x.marca ? ` (${x.marca})` : ''), qtdC = x => x.un === 'kg' ? numQ(x.qtd) + ' kg' : B.pl(x.qtd, 'caixa', 'caixas'), pesoC = l => l.reduce((s, x) => s + (x.un === 'kg' ? x.qtd : x.qtd * (x.cx || 25)), 0);
   const totalC = l => { const cx = l.filter(x => x.un !== 'kg').reduce((s, x) => s + x.qtd, 0), q = B.r3(l.filter(x => x.un === 'kg').reduce((s, x) => s + x.qtd, 0)); return [cx ? B.pl(cx, 'caixa', 'caixas') : '', q ? numQ(q) + ' kg' : ''].filter(Boolean).join(' e '); };
@@ -579,6 +609,10 @@ const docRec = () => `<label class="sec" for="docr">CPF ou RG (se a pessoa quise
   const abrirCom = (h, r) => { R = { leva: r }; if (location.hash === '#/' + h) { tela = ''; desenhar(); } else ir(h); };
 
   // ---------------------------------------------------------------- toques
+  async function fechar(id, c, baixa) {
+    const r = E.recebimentos.find(x => x.id === id), t = B.num(c.temp), tem = caixasOk(r).length; chega = null;
+    await Fila.por('fecharRecebimento', { rec: id, temp: isNaN(t) ? '' : t, embalagem: c.emb !== false, baixa }); B.aviso(tem ? 'Recebimento fechado. As caixas entram no estoque' + (baixa ? ' e o pedido teve baixa.' : '.') : 'Fechado, sem caixa nova.'); ir('estoque');
+  }
   async function fotografarCaixa(id) {
     const r = E.recebimentos.find(x => x.id === id), falta = r.vol ? r.vol - r.caixas.length : 0, lista = await Ler.camera(falta > 0 ? 'Faltam ' + B.pl(falta, 'caixa', 'caixas') : 'Fotos das caixas', 'Tire ou escolha quantas fotos quiser, com até 3 caixas em cada uma', 'caixa', null, 12), fotos = [].concat(lista || []); if (!fotos.length) return;
     // O que já estava na lista de conferência continua nela; só sai a ficha vazia de uma foto que não deu para ler.
@@ -631,8 +665,17 @@ const docRec = () => `<label class="sec" for="docr">CPF ou RG (se a pessoa quise
       B.aviso(novas.length > 1 ? novas.length + ' caixas guardadas.' : 'Caixa guardada.', 2500); trocar('rec/' + id); if (r.vol && n < r.vol && uma) fotografarCaixa(id);
     },
     async tirarCaixa(v) { if (!await B.certeza('Tirar esta caixa da lista?', 'Ela sai do recebimento. Se precisar, é só fotografar de novo.', 'Sim, tirar')) return; const f = Fila.itens.find(x => x.acao === 'caixa' && x.id === v); if (f && !Fila.enviando) await Fila.tirar(f.n); else await Fila.por('caixaApagar', { caixa: v }); },
-    async fecharRec(id) { const r = E.recebimentos.find(x => x.id === id), t = B.num(R.temp); if (r.tipo === 'Nota') { if (!r.caixas.some(c => !c.erro)) return B.aviso('Nenhuma caixa foi aceita ainda. Fotografe as caixas primeiro.'); if (R.emb === undefined) return B.aviso('Marque se as embalagens estão inteiras.'); if (isNaN(t)) return B.aviso('Falta a temperatura da carne na chegada.'); }
-      await Fila.por('fecharRecebimento', { rec: id, temp: isNaN(t) ? '' : t, embalagem: R.emb !== false }); B.aviso(r.caixas.some(c => !c.erro) ? 'Recebimento fechado. As caixas entram no estoque.' : 'Fechado, sem caixa nova.'); ir('estoque'); },
+    async fecharRec(id) { const r = E.recebimentos.find(x => x.id === id), t = B.num(R.temp); if (r.tipo === 'Nota') { if (!r.caixas.some(c => !c.erro)) return B.aviso('Nenhuma caixa foi aceita ainda. Fotografe as caixas primeiro.'); if (R.emb === undefined) return B.aviso('Marque se as embalagens estão inteiras.'); if (isNaN(t)) return B.aviso('Falta a temperatura da carne na chegada.'); if (esperaC(r).length) { chega = { id, temp: R.temp, emb: R.emb }; return ir('baixa/' + id); } }
+      await fechar(id, { temp: R.temp, emb: R.emb }); },
+    qualC(v) { R.quais = R.quais.includes(v) ? R.quais.filter(x => x !== v) : R.quais.concat(v); R.faltou = {}; desenhar(); },
+    faltouC(v) { const i = v.indexOf('|'); R.faltou[v.slice(i + 1)] = v.slice(0, i); desenhar(); },
+    async semPedidoC(id) { if (await B.certeza('Fechar sem dar baixa?', 'As caixas entram no estoque e o pedido ao fornecedor continua aguardando.', 'Sim, fechar')) await fechar(id, chega); },
+    async darBaixa(id) {
+      const r = E.recebimentos.find(x => x.id === id), x = comparaPedido(esperaC(r).filter(c => R.quais.includes(c.id)), caixasOk(r)); if (!R.quais.length) return B.aviso('Escolha de qual pedido é esta nota.');
+      const sem = x.itens.filter(i => i.falta && !R.faltou[i.k]); if (sem.length) return B.aviso('Diga se ' + nomeCorte(sem[0]) + ' vem depois ou não vem mais.');
+      await fechar(id, chega, { compras: R.quais, faltou: R.faltou }); },
+    async chegouC(v, b) { const x = E.compras.find(c => c.id === v); if (await B.certeza('Já chegou tudo?', 'O pedido ao ' + x.forn + ' de ' + br(x.pedido) + ' fica como recebido. O estoque não muda: a carne entra por Receber carne.', 'Sim, chegou tudo')) { if (await direto(b, 'compraBaixa', { compra: v, rev: x.rev, como: 'veio' })) B.aviso('Pedido recebido.'); desenhar(); } },
+    async naoVemC(v, b) { const x = E.compras.find(c => c.id === v); if (await B.certeza('Encerrar este pedido?', 'O que falta chegar não vem mais: ' + textoItens(restaC(x)).join(', ') + '.', 'Sim, encerrar')) { if (await direto(b, 'compraBaixa', { compra: v, rev: x.rev, como: 'nao' })) B.aviso('Pedido encerrado.'); desenhar(); } },
     cliente: v => abrirCom('pedido', { cli: v }), apelido: () => { R.ap = (E.clientes.find(c => c.cod === R.cli) || {}).apelido || ''; desenhar(); },
     async salvarApelido() { const a = R.ap.trim(); delete R.ap; await Fila.por('apelido', { cod: R.cli, apelido: a }); },
     marcar(v) { R.sel = R.sel.includes(v) ? R.sel.filter(x => x !== v) : R.sel.concat(v); desenhar(); },
@@ -712,7 +755,7 @@ const docRec = () => `<label class="sec" for="docr">CPF ou RG (se a pessoa quise
     async compraVoltar(v, b) { if (await direto(b, 'compraVoltar', { compra: v })) trocar('compra'); },
     // Exclui o pedido inteiro, o aberto ou um já feito.
     async compraApagar(v, b) {
-      const x = E.compras.find(k => k.id === v), aberto = x.sit !== 'Pedido'; if (!await B.certeza('Excluir este pedido?', (aberto ? 'Todos os cortes do pedido aberto saem da lista.' : 'O pedido ao ' + x.forn + ' de ' + br(x.pedido) + ' sai de Já pedidos. Se já mandou, avise o fornecedor.') + ' Não dá para desfazer.', 'Sim, excluir')) return;
+      const x = E.compras.find(k => k.id === v), aberto = !['Pedido', 'Recebido'].includes(x.sit); if (!await B.certeza('Excluir este pedido?', (aberto ? 'Todos os cortes do pedido aberto saem da lista.' : 'O pedido ao ' + x.forn + ' de ' + br(x.pedido) + ' sai de Já pedidos. Se já mandou, avise o fornecedor.') + ' Não dá para desfazer.', 'Sim, excluir')) return;
       if (aberto) { await guardarC(); if (!await assentarC()) return desenhar(); } const y = E.compras.find(k => k.id === v); if (!y) return desenhar();
       if (await direto(b, 'compraApagar', { compra: v, rev: y.rev })) { R.recado = undefined; B.aviso('Pedido excluído.'); } desenhar();
     },
