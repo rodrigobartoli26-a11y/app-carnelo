@@ -40,5 +40,12 @@
       if (!j.ok) throw Object.assign(new Error(j.erro || 'Não deu certo.'), j); return j;
     }
   };
+  // Pergunta antes do que não se desfaz com facilidade. Devolve true só no "Sim"; o voltar do celular vale como "Não".
+  B.certeza = (titulo, texto, sim) => new Promise(ok => {
+    const e = document.createElement('div'), d = document.createElement('div'), p = document.createElement('p'), h = document.createElement('h2'), a = document.createElement('button'), b = document.createElement('button');
+    const f = v => { e.remove(); removeEventListener('popstate', nao); removeEventListener('keydown', tecla); ok(v); }, nao = () => f(false), tecla = k => { if (k.key === 'Escape') nao(); };
+    e.className = 'folha meio'; e.setAttribute('role', 'alertdialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-label', titulo); h.textContent = titulo; p.textContent = texto; a.className = 'b p'; a.textContent = sim; b.className = 'b s'; b.textContent = 'Não, voltar';
+    a.onclick = () => f(true); b.onclick = nao; e.onclick = x => { if (x.target === e) nao(); }; addEventListener('popstate', nao); addEventListener('keydown', tecla); d.append(h, p, a, b); e.append(d); document.body.append(e); b.focus();
+  });
   window.B = B;
 })();
