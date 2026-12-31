@@ -76,5 +76,11 @@
     t('Este recibo comprova a entrega. Não é nota fiscal nem recibo de pagamento.', E, Math.min(y, FIM + 2), { t: 12, c: '#444444' });
     const n = P.getNumberOfPages(); for (let i = 1; i <= n; i++) { P.setPage(i); pe(d.emp); if (n > 1) t(`Folha ${i} de ${n}`, D, 1088, { t: 12, c: '#444444', d: 1 }); } return P.output('blob');
   }
-  window.Pdf = { gerar, tabela, recibo };
+  // Monta o arquivo do recibo com as fotos reduzidas, para não pesar no WhatsApp.
+  const menor = (src, lado) => new Promise(ok => { const i = new Image(); i.onload = () => { const k = Math.min(1, lado / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.8)); }; i.onerror = () => ok(''); i.src = src; });
+  async function arquivoRecibo(d) {
+    for (const x of d.fotos) x.img = await menor(x.img, 1100); d.fotos = d.fotos.filter(x => x.img); if (d.ass) d.ass = await menor(d.ass, 700);
+    return new File([await recibo(d)], `Recibo-de-entrega-${d.pedido}-Carnelo.pdf`, { type: 'application/pdf' });
+  }
+  window.Pdf = { gerar, tabela, recibo, arquivoRecibo };
 })();

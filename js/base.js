@@ -55,6 +55,21 @@
   };
   B.assinou = () => { const s = document.getElementById('sig'); if (!s) return ''; const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 700; c.height = Math.round(700 * s.height / s.width); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(s, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
   B.confereEntrega = 'Peça para conferir as caixas e o peso antes de assinar. Se faltar algo ou vier diferente, anote no canhoto da nota e escreva na observação.';
-  B.camposEntrega = (obs, tela) => `<label class="sec" for="obse">Observação (se quiser)</label><textarea class="in" id="obse" data-r="obs" maxlength="300" placeholder="Exemplo: faltou 1 caixa, vai na próxima entrega">${B.esc(obs)}</textarea><p class="k">Sai no recibo do cliente.</p>${tela ? '<div class="r"><span class="x"><div class="sec">Assinatura de quem recebeu (se puder)</div></span><button class="link" data-a="limparSig">Limpar</button></div><canvas class="sig" id="sig" aria-label="Espaço para assinar com o dedo"></canvas>' : ''}`;
+  B.camposEntrega = (obs, tela) => `<label class="sec" for="obse">Observação</label><textarea class="in" id="obse" data-r="obs" maxlength="300" placeholder="Exemplo: faltou 1 caixa, vai na próxima entrega">${B.esc(obs)}</textarea>${tela ? '<div class="r"><span class="x"><div class="sec">Assinatura de quem recebeu</div></span><button class="link" data-a="limparSig">Limpar</button></div><canvas class="sig" id="sig" aria-label="Espaço para assinar com o dedo"></canvas>' : ''}`;
+  // O celular só abre o WhatsApp logo depois de um toque. Se buscar o arquivo demorou, esta folha avisa que ele já está pronto e pede o toque que falta.
+  function pronto_(fs) {
+    const n = fs[0].name, [t, art] = fs.length > 1 ? ['Os arquivos estão prontos', 'os arquivos'] : /^Nota/.test(n) ? ['A nota está pronta', 'a nota'] : /^Orcamento/.test(n) ? ['O orçamento está pronto', 'o orçamento'] : /^Pedido/.test(n) ? ['O pedido está pronto', 'o pedido'] : /^Recibo/.test(n) ? ['O recibo está pronto', 'o recibo'] : /^Tabela/.test(n) ? ['A tabela está pronta', 'a tabela'] : ['O arquivo está pronto', 'o arquivo'], e = document.createElement('div');
+    const sai = () => { e.remove(); removeEventListener('popstate', sai); removeEventListener('keydown', tecla); }, tecla = k => { if (k.key === 'Escape') sai(); };
+    e.className = 'folha'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-label', t);
+    e.innerHTML = `<div><div class="r"><h2 class="x">${t}</h2><button class="volta" aria-label="Fechar">${B.ic('x', 26)}</button></div><div class="fim"><p>Ainda não foi para o cliente. Toque abaixo e escolha a conversa no WhatsApp.</p><button class="b g">${B.ic('go')}Enviar ${art} agora</button></div></div>`;
+    e.onclick = k => { const b = k.target.closest('button'); if (k.target === e || (b && b.classList.contains('volta'))) return sai(); if (b) { sai(); mandar(fs); } };
+    addEventListener('popstate', sai); addEventListener('keydown', tecla); document.body.append(e); e.querySelector('.g').focus();
+  }
+  // Manda um ou mais arquivos pelo celular (WhatsApp, e-mail) ou baixa, no computador.
+  async function mandar(f) {
+    const fs = [].concat(f); if (navigator.canShare && navigator.canShare({ files: fs })) { try { await navigator.share({ files: fs }); } catch (e) { if (e.name === 'NotAllowedError') pronto_(fs); } }
+    else fs.forEach(x => { const a = document.createElement('a'); a.href = URL.createObjectURL(x); a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); });
+  }
+  B.mandar = mandar;
   window.B = B;
 })();

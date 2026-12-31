@@ -109,3 +109,4 @@ select{appearance:none;-webkit-appearance:none;pointer-events:none;text-overflow
 /* lista de escolha com busca: altura fixa para não pular enquanto a pessoa escreve */
 .folha.cheia>div{height:82dvh}.folha .busca{margin:12px 18px}.folha .nada{padding:4px 18px 18px}.folha .nada[hidden],.folha li[hidden]{display:none}
 .escolha{gap:10px;margin-top:10px}.escolha .b{flex:1;min-width:0;padding-left:6px;padding-right:6px}
+.cxe{padding:12px 0;border-top:1px solid #e5dfda}.cxe .r{padding:0;border:0}.etq{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:8px}.etq .todo{grid-column:1/-1}.etq span{display:block;color:#5b524e;font-size:14.5px}.etq b{font-size:16px;overflow-wrap:anywhere}
